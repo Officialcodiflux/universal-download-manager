@@ -434,7 +434,12 @@ test('resume explains a restart when the file changed on the server', async t =>
   const [id] = await f.engine.add({ url: `${f.url}/file.bin` }); const d = f.engine.downloads[0];
   await until(() => d.downloaded > 150000); await f.engine.action(id, 'pause');
   options.etag = '"fixture-2"';
-  await f.engine.action(id, 'resume'); await until(() => d.notice || d.status === 'error');
+  const previous = d.downloaded;
+  await f.engine.action(id, 'resume'); await until(() => d.status === 'error' && !f.engine.jobs.has(id));
+  assert.equal(d.downloaded,previous);
+  assert.equal(d.restartRequired,true);
+  await f.engine.action(id,'restart');
+  await until(()=>d.notice || d.status==='error');
   assert.match(d.notice, /changed on the server; restarted from the beginning/);
   await until(() => ['complete', 'error'].includes(d.status));
   assert.equal(d.status, 'complete', d.error); assert.equal(digest(await fs.readFile(d.path)), digest(f.data));
@@ -445,7 +450,9 @@ test('resume explains a restart when the server does not support ranges', async 
   const f = await fixture(t, { slow: true });
   const [id] = await f.engine.add({ url: `${f.url}/plain` }); const d = f.engine.downloads[0];
   await until(() => d.downloaded > 150000); await f.engine.action(id, 'pause');
-  await f.engine.action(id, 'resume'); await until(() => ['complete', 'error'].includes(d.status));
+  await f.engine.action(id, 'resume'); await until(() => d.status==='error' && !f.engine.jobs.has(id));
+  assert.ok(d.downloaded>0 && d.restartRequired);
+  await f.engine.action(id,'restart'); await until(() => ['complete', 'error'].includes(d.status));
   assert.equal(d.status, 'complete', d.error); assert.match(d.notice, /does not support resuming/);
 });
 
@@ -1108,6 +1115,10 @@ test('restarting mid-fallback discards the partial body and resumes to exact byt
     await restored.action(id, 'resume');
     await until(() => ['complete', 'error'].includes(restored.downloads[0].status));
     const d = restored.downloads[0];
+    assert.ok(d.restartRequired && d.downloaded>0);
+    await until(()=>!restored.jobs.has(id));
+    await restored.action(id,'restart');
+    await until(()=>['complete','error'].includes(d.status));
     assert.equal(d.status, 'complete', d.error);
     assert.match(d.notice, /changed on the server; restarted from the beginning/);
     assert.equal(digest(await fs.readFile(d.path)), digest(f.data));
@@ -1201,4 +1212,39 @@ test('a login page must not replace a ZIP even after a successful binary HEAD', 
   const d=f.engine.downloads[0];
   await until(()=>['complete','error'].includes(d.status));
   assert.equal(d.status,'error');assert.match(d.error,/HTML/);assert.equal(d.path,null);
+});
+
+test('signed URLs never reach disk and a fresh verified link resumes exact bytes',async t=>{
+  const f=await fixture(t,{slow:true});
+  const [id]=await f.engine.add({url:f.url+'/file.bin?X-Amz-Signature=PRIVATE'});
+  const d=f.engine.downloads[0];
+  await until(()=>d.downloaded>120000);
+  await f.engine.action(id,'pause');
+  const bytes=d.downloaded;
+  const saved=await fs.readFile(f.engine.statePath,'utf8');
+  assert.ok(!saved.includes('PRIVATE'));
+  assert.equal(JSON.parse(saved).downloads[0].needsAddress,true);
+  f.ranges.length=0;
+  await f.engine.refreshAddress(id,f.url+'/file.bin?sig=NEW');
+  await until(()=>['complete','error'].includes(d.status));
+  assert.equal(d.status,'complete',d.error);
+  assert.equal(f.ranges.reduce((sum,[a,b])=>sum+b-a+1,0),f.data.length-bytes);
+  assert.equal(digest(await fs.readFile(d.path)), digest(f.data));
+});
+
+test('offline retries release slots, reconnect resumes only eligible jobs',async t=>{
+  const f=await fixture(t);
+  const run=f.engine.run.bind(f.engine);
+  let count=0;
+  f.engine.run=async (...args)=>{
+    if (!count++) throw Object.assign(new Error('offline'),{code:'ENETDOWN'});
+    return run(...args);
+  };
+  const [paused]=await f.engine.add({url:f.url+'/other',queueOnly:true});
+  const [id]=await f.engine.add({url:f.url+'/file.bin'});
+  await until(()=>!f.engine.jobs.has(id) && f.engine.downloads[1].networkRetry===1);
+  f.engine.online();
+  await until(()=>f.engine.downloads[1].status==='complete');
+  assert.equal(f.engine.downloads.find(d=>d.id===paused).status,'paused');
+  assert.equal(count,2);
 });

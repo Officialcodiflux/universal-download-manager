@@ -1,0 +1,32 @@
+// Temporary links stay in process memory. Do not silently replay a stripped URL.
+export function temporary(value) {
+  if (!value) return false;
+  const url = new URL(value);
+  return /(^|\.)(?:googlevideo\.com|takeout\.google\.com|drive\.usercontent\.google\.com)$/i.test(url.hostname) ||
+    [...url.searchParams.keys()].some(key=>/^(?:token|access_token|auth|authkey|signature|sig|lsig|expires|policy|key-pair-id|resourcekey|x-amz-.+|x-goog-.+)$/i.test(key));
+}
+
+export function forHistory(download) {
+  const {headers,sabr,handoff,...saved} = download;
+  if (sabr || temporary(saved.url) || temporary(saved.audioUrl)) {
+    saved.url = '';
+    delete saved.audioUrl;
+    saved.needsAddress = true;
+    if (!['complete','cancelled'].includes(saved.status)) {
+      saved.status = 'paused';
+      saved.needsReview = false;
+      saved.notice = 'Temporary link expired. Refresh the download address.';
+    }
+  }
+  if (saved.kind === 'hls') saved.segments = saved.segments.map(({url,...segment})=>segment);
+  for (const key of ['error','notice','cleanupError']) {
+    if (saved[key]) saved[key] = saved[key].replace(/https?:\/\/\S+/gi,'[link]');
+  }
+  return saved;
+}
+
+const offline = new Set(['ENETDOWN','ENETUNREACH','EHOSTUNREACH','EAI_AGAIN','ENOTFOUND','ETIMEDOUT']);
+export function networkBackoff(error, attempts) {
+  if (!offline.has(error?.code) || attempts >= 6) return 0;
+  return Math.min(60000, 2000 * 2 ** attempts);
+}

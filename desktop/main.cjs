@@ -27,6 +27,7 @@ if (process.argv.includes('--native-host')) {
       } else if (!argv.includes('--browser-download') && !argv.includes('--background')) { window?.show(); window?.restore(); window?.focus(); }
     });
     app.whenReady().then(async () => {
+      const { temporary:isTemporary } = await import('../core/recovery.mjs');
       const { DownloadEngine } = await import('../core/engine.mjs');
       const { startBridge } = await import('../core/bridge.mjs');
       engine = await new DownloadEngine({ dataDirectory: app.getPath('userData'), downloadDirectory: app.getPath('downloads') }).init();
@@ -224,6 +225,8 @@ if (process.argv.includes('--native-host')) {
           }
           showProgress(progress);
         },
+        refreshAddress: ({id,url}) => engine.refreshAddress(id,url),
+        online: () => engine.online(),
         add: data => engine.add(data),
         review: data => engine.reviewDownload(data),
         action: async ({ id, action }) => {
@@ -299,7 +302,7 @@ if (process.argv.includes('--native-host')) {
           { label: 'Export', submenu: [{ label: 'To text file…', click: async () => {
             const result = await dialog.showSaveDialog(window, { defaultPath: 'downloads.txt', filters: [{ name: 'URL list', extensions: ['txt'] }] });
             if (result.canceled) return;
-            try { await require('node:fs/promises').writeFile(result.filePath, engine.downloads.map(d => d.url).join('\r\n'), 'utf8'); } catch (e) { dialog.showErrorBox('Could not export downloads', e.message); }
+            try { await require('node:fs/promises').writeFile(result.filePath, engine.downloads.filter(d=>!d.handoff && !isTemporary(d.url)).map(d => d.url).filter(Boolean).join('\r\n'), 'utf8'); } catch (e) { dialog.showErrorBox('Could not export downloads', e.message); }
           } }] },
           { label: 'Import', submenu: [{ label: 'From text file…', click: async () => {
             const result = await dialog.showOpenDialog(window, { filters: [{ name: 'URL list', extensions: ['txt'] }], properties: ['openFile'] });

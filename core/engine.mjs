@@ -1,3 +1,4 @@
+import { forHistory, networkBackoff } from './recovery.mjs';
 import { EventEmitter } from 'node:events';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -114,7 +115,7 @@ export class DownloadEngine extends EventEmitter {
         status: s.done || (s.end !== null && s.downloaded === s.end - s.start + 1) ? 'complete' : d.status })) })), settings: { ...this.settings } };
   }
   async persist() {
-    const content = JSON.stringify({ version: 1, settings: this.settings, downloads: this.downloads.map(d => ({ ...d, headers: undefined, sabr: undefined })) }, null, 2);
+    const content = JSON.stringify({ version: 1, settings: this.settings, downloads: this.downloads.map(forHistory) }, null, 2);
     this.persistChain = this.persistChain.catch(() => {}).then(async () => {
       const temp = `${this.statePath}.tmp`;
       await fs.writeFile(temp, content, { mode: 0o600 });
@@ -207,13 +208,34 @@ export class DownloadEngine extends EventEmitter {
     await this.persist(); this.changed(); this.tick();
     return [d.id];
   }
+  async refreshAddress(id, address) {
+    const d = this.downloads.find(item=>item.id===id);
+    if (!d || d.handoff || d.needsReview || this.jobs.has(id) || !['paused','error'].includes(d.status))
+      throw new Error('Pause this file before replacing its address.');
+    if (d.kind || d.audioUrl || d.youtubeFormat || d.sabr) throw new Error('Re-select streaming media in your browser.');
+    const url = validUrl(address.trim());
+    // Replacement URLs never inherit credentials. Recheck the representation
+    // on the next probe even when the new link looks like the old one.
+    d.url = url;
+    d.headers = cleanHeaders();
+    d.needsAddress = false;
+    d.refreshed = true;
+    d.explicitFilename = true;
+    d.restartRequired = false;
+    await this.action(id,'resume');
+  }
+  online() {
+    for (const d of this.downloads) if (d.status==='scheduled' && d.networkRetry) d.scheduledAt = new Date().toISOString();
+    this.tick();
+  }
   async action(id, action) {
     const d = this.downloads.find(d => d.id === id);
     if (!d || d.handoff) throw new Error('Download not found.');
-    if (!['pause', 'resume', 'retry', 'cancel', 'remove'].includes(action)) throw new Error('Unknown download action.');
+    if (!['pause', 'resume', 'retry', 'cancel', 'remove', 'restart'].includes(action)) throw new Error('Unknown download action.');
     if (action === 'pause' || action === 'cancel' || action === 'remove') {
       const job = this.jobs.get(id);
       if (job) { job.controller.abort(); await job.promise; }
+      d.networkRetry = 0;
       if (action === 'pause' && d.status !== 'complete') d.status = 'paused';
       if (action === 'cancel' && d.status !== 'complete') { d.status = 'cancelled'; d.needsReview = false; }
       if (action === 'remove') this.downloads = this.downloads.filter(x => x.id !== id);
@@ -221,6 +243,13 @@ export class DownloadEngine extends EventEmitter {
     } else {
       if (d.needsReview) throw new Error('Confirm this browser download in Download File Info first.');
       if (this.jobs.has(id) || d.status === 'complete') return;
+      if (d.needsAddress) throw new Error('Refresh the download address first.');
+      if (d.restartRequired && action !== 'restart') throw new Error(d.notice);
+      if (action === 'restart') {
+        if (!d.restartRequired) throw new Error('Restart is not required.');
+        d.restartApproved = true;
+      }
+      d.networkRetry = 0;
       d.error = null; d.status = 'queued'; d.scheduledAt = null;
     }
     d.speed = 0;
@@ -237,6 +266,13 @@ export class DownloadEngine extends EventEmitter {
         job.promise = this.run(d, controller.signal).catch(error => {
           d.status = controller.signal.aborted ? 'paused' : 'error';
           d.error = controller.signal.aborted ? null : error.message;
+          const wait = !controller.signal.aborted && networkBackoff(error, d.networkRetry || 0);
+          if (wait) {
+            d.networkRetry = (d.networkRetry || 0) + 1;
+            d.status = 'scheduled';
+            d.scheduledAt = new Date(Date.now()+wait).toISOString();
+            d.notice = 'Network unavailable. Retry ' + d.networkRetry + ' of 6.';
+          }
         }).finally(async () => {
           d.speed = 0;
           // Keep the job owned until all cleanup and its final checkpoint finish.
@@ -277,13 +313,22 @@ export class DownloadEngine extends EventEmitter {
     const dir = path.join(this.partsDirectory, d.id);
     await fs.mkdir(dir, { recursive: true });
     // Resume only when both resource identity and range support can be established.
-    if (!info.ranges || !info.validator || d.validator !== info.validator || d.total !== info.total) {
+    if (d.restartApproved || !info.ranges || !info.validator || d.validator !== info.validator || d.total !== info.total ||
+        (d.refreshed && !info.validator.startsWith('"'))) {
+      // Check disk as well as checkpoints after an unclean shutdown.
+      const partial = d.segments.some(s=>s.downloaded>0) || (await fs.readdir(dir)).some(name=>name.endsWith('.part'));
+      if (partial && !d.restartApproved) {
+        d.restartRequired = true;
+        d.notice = 'Cannot verify the previous bytes. Use Refresh download address or Restart from zero.';
+        throw failure(d.notice);
+      }
       if (d.segments.some(s => s.downloaded > 0)) d.notice = `${!info.ranges ? 'The server does not support resuming'
         : !info.validator ? 'The server does not identify the file version' : 'The file changed on the server'}; restarted from the beginning.`;
       await fs.rm(dir, { recursive: true, force: true });
       await fs.mkdir(dir, { recursive: true });
       d.segments = [];
     }
+    d.restartRequired = false; d.restartApproved = false; d.refreshed = false;
     d.total = info.total; d.validator = info.validator;
     d.resumable = Boolean(info.ranges && info.validator);
     const origin = new URL(info.url).origin;
@@ -301,6 +346,7 @@ export class DownloadEngine extends EventEmitter {
       s.downloaded = size;
     }
     d.downloaded = d.segments.reduce((n, s) => n + s.downloaded, 0);
+    const resuming = d.downloaded > 0;
     d.connections = d.segments.length; d.status = 'downloading'; await this.persist(); this.changed();
     let lastBytes = d.downloaded, lastAt = Date.now();
     const progress = setInterval(() => {
@@ -351,6 +397,13 @@ export class DownloadEngine extends EventEmitter {
           throw error;
         }
       }));
+      if (resuming && (fallbackResponse || retryWithoutRange || nonzeroRangeRejections.size ||
+          outcomes.some(r=>r.status==='rejected' && connectionLimitFailure(r.reason)))) {
+        fallbackResponse?.destroy();
+        d.restartRequired = true;
+        d.notice = 'The server stopped serving ranges. Your partial file has been kept.';
+        throw failure(d.notice);
+      }
       if (fallbackResponse) {
         await this.downloadUnranged(d, dir, headers, signal, fallbackResponse, d.url);
       } else {
@@ -480,7 +533,7 @@ export class DownloadEngine extends EventEmitter {
       await out.sync(); complete = true;
     } finally { await out.close(); if (!complete) await fs.unlink(destination); }
     await markFromInternet(destination, d);
-    d.path = destination; d.filename = path.basename(destination); d.status = 'complete';
+    d.networkRetry = 0; d.path = destination; d.filename = path.basename(destination); d.status = 'complete';
     d.completedAt = new Date().toISOString();
     await this.persist();
     try { await fs.rm(dir, { recursive: true, force: true }); }

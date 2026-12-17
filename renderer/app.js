@@ -198,6 +198,16 @@ function rowFor(d) { const status = statusOf(d), percent = percentage(d); const 
 function updateControls() { const d = selected(), busy = d && pending.has(d.id); $('#resume-selected').disabled = (!canResume(d) && !d?.needsReview) || busy; $('#stop-selected').disabled = !canPause(d) || busy; $('#remove-selected').disabled = !d || busy; $('#open-selected').disabled = !d || statusOf(d) !== 'completed'; $('#reveal-selected').disabled = !d; $('#details-selected').disabled = !d; $('#pause-all').disabled = !state.downloads.some(canPause); $('#stop-queue').disabled = $('#pause-all').disabled; $('#resume-all').disabled = !state.downloads.some(canResume); $('#remove-completed').disabled = !state.downloads.some(d => statusOf(d) === 'completed'); $('#scheduler-start').disabled = $('#resume-all').disabled; $('#scheduler-stop').disabled = $('#pause-all').disabled; }
 function updateCounts() { const counts = {all: state.downloads.length, downloading: 0, completed: 0, paused: 0, failed: 0, queued: 0}; for (const d of state.downloads) { const status = statusOf(d); if (['downloading','connecting','assembling'].includes(status)) counts.downloading++; else if (status === 'completed') counts.completed++; else if (status === 'paused') counts.paused++; else if (status === 'failed') counts.failed++; if (['queued','scheduled','paused'].includes(status)) counts.queued++; } for (const el of $$('[data-count]')) { const value = counts[el.dataset.count] || 0; el.textContent = value ? String(value) : ''; } }
 function render() { updateCounts(); visibleDownloads = state.downloads.filter(matches).sort((a,b) => { const result = sort === 'total' ? numeric(a.total) - numeric(b.total) : sort === 'createdAt' ? new Date(a.createdAt || 0) - new Date(b.createdAt || 0) : String(a[sort] || '').localeCompare(String(b[sort] || '')); return ascending ? result : -result; }); $('#download-list').replaceChildren(...visibleDownloads.map(rowFor)); $('#empty-state').hidden = visibleDownloads.length > 0; $('#empty-message').textContent = searchTerm ? 'No downloads match your search.' : 'No downloads to display.'; const complete = state.downloads.filter(d => statusOf(d) === 'completed').length; $('#list-count').textContent = `${visibleDownloads.length} ${visibleDownloads.length === 1 ? 'download' : 'downloads'}${state.downloads.length !== visibleDownloads.length ? ` of ${state.downloads.length}` : ''} (${complete} completed)`; $('#status-summary').textContent = `${bytes(state.downloads.reduce((sum,d) => sum + numeric(d.speed),0))}/sec`; const integrationButton=$('#integration-button'),needsBrowser=Boolean(state.integration?.packaged)&&!(state.integration?.connectedBrowsers?.length); integrationButton.classList.toggle('needs-attention',needsBrowser); integrationButton.title=needsBrowser?'No browser integration is connected. Click to set it up.':'Browser Integration'; integrationButton.setAttribute('aria-label',integrationButton.title); updateControls(); if ($('#details-dialog').open) renderDetails(); if ($('#scheduler-dialog').open) renderScheduler(); }
+if (!progressMode && !integrationMode && !optionsMode && !schedulerMode && !addMode)
+  window.addEventListener('online',()=>call('online').catch(()=>{}));
+const addressDialog = $('#refresh-dialog');
+addressDialog.addEventListener('close',()=>$('#fresh-url').value='');
+$('#refresh-form').addEventListener('submit', async event=>{
+  event.preventDefault();
+  const url = $('#fresh-url').value, id = addressDialog.dataset.id;
+  addressDialog.close();
+  try { await call('refreshAddress',{id,url}); } catch (error) { notify(messageOf(error),true); }
+});
 const rowMenu = $('#row-menu');
 function hideRowMenu() { rowMenu.hidden = true; rowMenu.replaceChildren(); }
 function menuItem(label, run) { const button = element('button','row-menu-item',label); button.type = 'button'; button.setAttribute('role','menuitem'); button.addEventListener('click', async () => { hideRowMenu(); try { await run(); } catch (error) { notify(messageOf(error),true); } }); return button; }
@@ -209,6 +219,15 @@ function showRowMenu(d,x,y) {
     if (canPause(d)) items.push(menuItem('Pause', () => performAction(d, 'pause')));
     if (status === 'completed') { items.push(menuItem('Open file', () => performAction(d,'open'))); items.push(menuItem('Open folder', () => performAction(d,'reveal'))); }
   }
+  if (!d.needsReview && !d.kind && !d.audioUrl && !d.youtubeFormat && ['paused','failed'].includes(status)) {
+    items.push(menuItem('Refresh download address…',()=>{
+      addressDialog.dataset.id = d.id;
+      addressDialog.showModal();
+    }));
+  }
+  if (d.restartRequired && !d.needsAddress) items.push(menuItem('Restart from zero…',()=>{
+    if (window.confirm('Delete the partial download and start over?')) return performAction(d,'restart');
+  }));
   if (d.url) items.push(menuItem('Copy download link', async () => { await navigator.clipboard.writeText(d.url); notify('Download link copied.'); }));
   items.push(element('hr','row-menu-separator'));
   items.push(menuItem('Properties', () => showDetails(d.id)));
