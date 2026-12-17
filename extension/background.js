@@ -14,7 +14,7 @@ function safeReferer(value, target) {
 function httpUrl(value) {
   try { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password ? u.href : null; } catch { return null; }
 }
-function unsupported(url, mime = '') { return /\.mpd(?:[?#]|$)/i.test(url) || /dash\+xml/i.test(mime); }
+function isDash(url, mime = '') { return /\.mpd(?:[?#]|$)/i.test(url) || /dash\+xml/i.test(mime); }
 function isFragment(url) { return /\.(m4s|ts|aac)(?:[?#]|$)/i.test(url) || /\/init[^/]*\.mp4(?:[?#]|$)/i.test(url); }
 const hlsSeen=new Map(); let hlsActive=0;
 async function discoverHls(tabId,url) {
@@ -60,7 +60,7 @@ async function enqueue(item, tabId) {
   }
   const url = httpUrl(sabr?.serverAbrStreamingUrl||item.url);
   if (!url) throw new Error('Only direct HTTP and HTTPS links are supported.');
-  if (unsupported(url, item.mime) || item.unsupported) throw new Error(item.reason || 'DASH streams are unsupported.');
+  if (item.unsupported) throw new Error(item.reason || 'Unsupported media.');
   return nativeSend({action: 'download', url, youtubeFormat:item.youtubeFormat, sabr, startNow:item.startNow===true, audioUrl:httpUrl(item.audioUrl)||undefined, outputFormat:item.outputFormat, filename: item.filename, referer: safeReferer(item.referer,url)});
 }
 function updateSession(key,change) {
@@ -84,11 +84,13 @@ async function remember(tabId, items) {
     for (const item of items.slice(0, 100)) {
       const url = httpUrl(item.url);
       if (!url || isFragment(url)) continue;
-      const value={url, mime: String(item.mime || '').slice(0, 100), title: String(item.title || '').slice(0, 180), quality:String(item.quality||'').slice(0,40),bitrate:Number(item.bitrate)||0,format:String(item.format||'').slice(0,20),separateAudio:!!item.separateAudio,reason:String(item.reason||'').slice(0,180),unsupported: unsupported(url, item.mime)||!!item.unsupported};
+      const value={url, mime: String(item.mime || '').slice(0, 100), title: String(item.title || '').slice(0, 180), quality:String(item.quality||'').slice(0,40),bitrate:Number(item.bitrate)||0,format:String(item.format||'').slice(0,20),separateAudio:!!item.separateAudio,reason:String(item.reason||'').slice(0,180),unsupported: !!item.unsupported};
+      if (isDash(url,item.mime)) value.format='DASH';
+      value.language=String(item.language||'').slice(0,24);
       value.audioUrl=httpUrl(item.audioUrl)||undefined;
       value.codecs=String(item.codecs||'').slice(0,200);
       value.masterUrl=httpUrl(item.masterUrl)||undefined;
-      const existing=prior.findIndex(v=>v.url===url);
+      const existing=prior.findIndex(v=>v.url===url && (!item.audioUrl || !v.audioUrl || v.audioUrl===item.audioUrl));
       if(existing>=0){const previous=prior[existing];if(previous.format==='HLS'&&!item.format){if(value.title)previous.title=value.title;continue;}prior[existing]={...previous,...value,audioUrl:value.audioUrl||previous.audioUrl,codecs:value.codecs||previous.codecs,masterUrl:value.masterUrl||previous.masterUrl,title:value.title||previous.title,quality:value.quality||previous.quality,bitrate:value.bitrate||previous.bitrate,format:value.format||previous.format,separateAudio:value.separateAudio||previous.separateAudio,unsupported:value.unsupported||previous.unsupported,reason:value.reason||previous.reason};continue;}
       prior.push(value);
     }
@@ -131,7 +133,7 @@ api.webRequest.onHeadersReceived.addListener(details => {
     youtubeObserved.set(details.tabId,urls.slice(0,100));
     if(youtubeObserved.size>50)youtubeObserved.delete(youtubeObserved.keys().next().value);
   }
-  if (details.type === 'media' || /^(video|audio)\//i.test(mime) || unsupported(details.url, mime)) {
+  if (details.type === 'media' || /^(video|audio)\//i.test(mime) || isDash(details.url, mime)) {
     remember(details.tabId, [{url: details.url, mime}]).catch(() => {});
   }
   if(/\.m3u8(?:[?#]|$)/i.test(details.url)||/mpegurl/i.test(mime))discoverHls(details.tabId,details.url);
@@ -162,6 +164,17 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
 // Browser downloads of installers, archives, documents and media go to UDM instead.
 // If UDM is not running, the browser keeps the download.
 const AUTO_CATCH_FILE = /\.(exe|msi|zip|rar|7z|iso|dmg|pkg|apk|deb|rpm|tar|gz|bz2|xz|pdf|docx?|xlsx?|pptx?|mp4|mkv|avi|mov|webm|mp3|flac|wav|m4a|bin)$/i;
+function selectable(value,preview=false) {
+  const url=httpUrl(value);
+  if(!url || privateSource(url)) return null;
+  const u=new URL(url);
+  if (AUTO_CATCH_FILE.test(u.pathname) || /\.(?:srt|vtt|m3u8|mpd|png|webp|jpe?g|gif|csv|txt)$/i.test(u.pathname)) return url;
+  if (/^(?:www\.|m\.)?youtube\.com$/.test(u.hostname) && u.pathname==='/watch' && (!preview || u.searchParams.has('list'))) {
+    const id=u.searchParams.get('v');
+    if (/^[\w-]{11}$/.test(id||'')) return 'https://www.youtube.com/watch?v='+id;
+  }
+  return null;
+}
 const catching = new Set();
 async function withDeadline(task, onLate) {
   let timer, expired = false;
@@ -243,12 +256,12 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
     if (message.action === 'remember' && sender.tab) { await remember(sender.tab.id, message.items || []); return {ok: true}; }
     if (message.action === 'previewLinks' && !sender.tab) {
       const result = await api.tabs.sendMessage(message.tabId,{action:'collectLinks',preview:true},{frameId:0});
-      const urls = [...new Set((result?.urls || []).map(httpUrl).filter(url=>url && !privateSource(url) && AUTO_CATCH_FILE.test(new URL(url).pathname)))];
+      const urls = [...new Set((result?.urls || []).map(url=>selectable(url,true)).filter(Boolean))];
       return {ok:true,urls:urls.slice(0,100)};
     }
     if (message.action === 'queueLinks' && !sender.tab) {
-      const urls = [...new Set(message.urls.map(httpUrl))];
-      if (!urls.length || urls.length>100 || urls.some(url=>!url || privateSource(url) || !AUTO_CATCH_FILE.test(new URL(url).pathname))) throw new Error('Choose up to 100 direct file links.');
+      const urls = [...new Set(message.urls.map(url=>selectable(url)))];
+      if (!urls.length || urls.length>100 || urls.some(url=>!url)) throw new Error('Choose up to 100 direct file links.');
       return nativeSend({action:'queue',urls});
     }
     if (message.action === 'download') {
@@ -273,7 +286,7 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
       }
       await serial;
       const data = await api.storage.session.get(CACHE_KEY);
-      return {ok:true, items:(data[CACHE_KEY]?.[sender.tab.id] || []).filter(item => item.unsupported || item.format==='HLS' || /^(video|audio)\//i.test(item.mime) || /\.(m3u8|mp4|webm|mov|m4v|mp3|m4a|ogg|wav)(?:[?#]|$)/i.test(item.url))};
+      return {ok:true, items:(data[CACHE_KEY]?.[sender.tab.id] || []).filter(item => item.unsupported || item.format==='DASH' || item.format==='HLS' || /^(video|audio)\//i.test(item.mime) || /\.(m3u8|mp4|webm|mov|m4v|mp3|m4a|ogg|wav)(?:[?#]|$)/i.test(item.url))};
     }
     throw new Error('Unsupported extension request.');
   };

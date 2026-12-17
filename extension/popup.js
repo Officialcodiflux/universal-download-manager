@@ -22,8 +22,9 @@ async function init() {
   if (!urls?.length) return report(settings.lastError || 'No direct files found on this page.');
   const boxes = [];
   const update = () => {
-    const count = boxes.filter(box=>box.checked).length;
-    all.checked = count === boxes.length;
+    const visible = boxes.filter(box=>!box.parentElement.hidden);
+    const count = visible.filter(box=>box.checked).length;
+    all.checked = count>0 && count === visible.length;
     all.indeterminate = count > 0 && !all.checked;
     queue.disabled = !count;
     queue.textContent = 'Queue selected (' + count + ')';
@@ -34,12 +35,16 @@ async function init() {
     box.type = 'checkbox';
     box.onchange = update;
     boxes.push(box);
-    label.append(box, target.hostname + ' / ' + target.pathname.split('/').pop());
+    label.append(box, target.hostname + ' / ' + (target.pathname==='/watch' ? target.searchParams.get('v') : target.pathname.split('/').pop()));
     byId('files').append(label);
   }
-  all.onchange = () => { for (const box of boxes) box.checked = all.checked; update(); };
+  byId('filter').oninput=event=>{
+    for (const box of boxes) box.parentElement.hidden=!box.parentElement.textContent.toLowerCase().includes(event.target.value.toLowerCase());
+    update();
+  };
+  all.onchange = () => { for (const box of boxes) if(!box.parentElement.hidden) box.checked = all.checked; update(); };
   queue.onclick = async () => {
-    const chosen = urls.filter((_,i)=>boxes[i].checked);
+    const chosen = urls.filter((_,i)=>boxes[i].checked && !boxes[i].parentElement.hidden);
     queue.disabled = true;
     try {
       const result = await api.runtime.sendMessage({action:'queueLinks',urls:chosen});
@@ -49,6 +54,6 @@ async function init() {
     } catch { report('Check UDM and the browser connection, then try again.'); update(); }
   };
   byId('links').hidden = false;
-  report('Up to 100 direct links. Files are added paused.');
+  report(urls.some(url=>url.includes('youtube.com/watch?'))?'Loaded playlist entries only. Requires the optional yt-dlp tool.':'Up to 100 direct links. Files are added paused.');
 }
 init().catch(()=>report('Reload the page to check for file links.'));

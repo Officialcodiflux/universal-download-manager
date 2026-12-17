@@ -92,7 +92,6 @@ function sanitizeRequest(message) {
   if (message.startNow === true) result.startNow = true;
   if (message.audioUrl) result.audioUrl = validateUrl(message.audioUrl);
   if(message.outputFormat!==undefined){if(!['mp4','mp3'].includes(message.outputFormat))throw new Error('Invalid output format.');result.outputFormat=message.outputFormat;}
-  if (/\.mpd(?:[?#]|$)/i.test(result.url)) throw new Error('DASH manifests are not supported.');
   if (message.filename) {
     if (typeof message.filename !== 'string' || message.filename.length > 255 || /[\x00-\x1f<>:"/\\|?*]/.test(message.filename) || ['.', '..'].includes(message.filename)) throw new Error('Invalid filename.');
     result.filename = message.filename;

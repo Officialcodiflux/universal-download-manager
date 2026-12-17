@@ -406,7 +406,6 @@ test('invalid batches fail atomically; reserved Windows names are sanitized', as
   const f = await fixture(t);
   await assert.rejects(f.engine.add({ urls: [`${f.url}/file.bin`, 'file:///C:/secret'] })); assert.equal(f.engine.downloads.length, 0);
   assert.equal(safeFilename('../../CON.exe'), 'download_CON.exe');
-  await assert.rejects(f.engine.add({ url: `${f.url}/stream.mpd` }), /muxing engine/);
 });
 test('long filenames retain their extension and automatic category', async t => {
   const f = await fixture(t);

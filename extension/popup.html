@@ -14,7 +14,8 @@
     <label><input type="checkbox" id="auto" disabled> Send supported downloads to UDM</label>
     <label><input type="checkbox" id="site" disabled> Keep downloads in the browser on <strong id="host">this site</strong></label>
     <section hidden id="links">
-      <label><input type="checkbox" id="all"> Select all direct files</label>
+      <input id="filter" type="search" placeholder="Filter by name, host or extension" aria-label="Filter direct links">
+      <label><input type="checkbox" id="all"> Select visible files</label>
       <div id="files"></div>
       <button id="queue" disabled>Add selected to queue</button>
     </section>

@@ -101,7 +101,7 @@
               row.title=/https?:\/\//i.test(item.reason||'')?'':item.reason||'';
               const format=item.format||(/\.m3u8(?:[?#]|$)/i.test(item.url)?'HLS':/\.(mp4|webm|mp3|m4a|mov)(?:[?#]|$)/i.exec(item.url)?.[1]?.toUpperCase()||'Media');
               const title = item.asset ? `Video ${item.asset}` : item.title || document.title || 'Video';
-              row.textContent = `${index+1}. ${item.quality || format} · ${format} · ${item.audioState}${item.bitrate ? ' · '+Math.round(item.bitrate/1000)+' kbps' : ''} — ${title}`;
+              row.textContent = `${index+1}. ${item.quality || format} · ${format} · ${item.language ? item.language+' · ' : ''}${item.audioState}${item.bitrate ? ' · '+Math.round(item.bitrate/1000)+' kbps' : ''} — ${title}`;
               row.onclick=async event=>{
                 event.preventDefault();event.stopPropagation();
                 if(!event.isTrusted)return;
@@ -192,8 +192,8 @@
     if (!connected() || sender.id !== api.runtime.id || message.action !== 'collectLinks') return;
     if (message.preview) {
       const urls = new Set();
-      for (const a of document.querySelectorAll('a[href]')) {
-        const url = direct(a.href);
+      for (const a of document.querySelectorAll('track[src],a[href],img[src]')) {
+        const url = direct(a.href || a.currentSrc || a.src);
         if (url && url.length <= 4096) urls.add(url);
         if (urls.size === 1000) break;
       }

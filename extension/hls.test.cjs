@@ -13,3 +13,10 @@ test('HLS parsing is bounded, rejects non-playlists, and retains VOD leaf identi
   assert.equal(parseHlsMaster(master,'https://example.com/a').length,20);
   assert.equal(parseHlsMaster('#EXTM3U\n#EXTINF:5,\nchunk.ts\n#EXT-X-ENDLIST','https://example.com/vod.m3u8')[0].url,'https://example.com/vod.m3u8');
 });
+test('separate HLS audio languages remain selectable at the same resolution',()=>{
+  const {mediaChoices}=require('./media-choices.js');
+  const tracks=parseHlsMaster('#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="ur",URI="ur.m3u8"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="en",DEFAULT=YES,URI="en.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=500,AUDIO="a"\nv.m3u8','https://media.example/playlist.m3u8');
+  const choices=mediaChoices(tracks).filter(v=>v.outputFormat==='mp4');
+  assert.deepEqual(choices.map(v=>v.language),['en','ur']);
+  assert.equal(choices[1].audioUrl,'https://media.example/ur.m3u8');
+});

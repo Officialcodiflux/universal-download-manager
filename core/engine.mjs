@@ -7,6 +7,7 @@ import { checkSpace, rangePlan, runPool } from './ranges.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { validUrl, cleanHeaders, request, probe, transientStatus, retryAfter } from './http.mjs';
+import { resolveDash } from './dash.mjs';
 import { resolveHls, scopedHeaders } from './hls.mjs';
 import { youtubeUrl, downloadYoutube } from './youtube.mjs';
 import {streamProgress} from './stream-progress.mjs';
@@ -113,7 +114,7 @@ export class DownloadEngine extends EventEmitter {
   }
   snapshot() {
     return { downloads: this.downloads.filter(d=>!d.handoff).map(({ segments, headers, validator, sabr, ...d }) => ({ ...d,
-      streamProgress: d.kind==='hls'?streamProgress(segments||[]):undefined,
+      streamProgress: ['dash','hls'].includes(d.kind)?streamProgress(segments||[]):undefined,
       connectionsProgress: (segments || []).map(s => ({ start: s.start, end: s.end, downloaded: s.downloaded,
         total: s.end === null ? null : s.end - s.start + 1,
         status: s.done || (s.end !== null && s.downloaded === s.end - s.start + 1) ? 'complete' : d.status })) })), settings: { ...this.settings } };
@@ -172,7 +173,6 @@ export class DownloadEngine extends EventEmitter {
     if (audio && normalized.length !== 1) throw new Error('A separate audio track requires exactly one video.');
     const when = scheduledAt ? new Date(scheduledAt).getTime() : null;
     if (when !== null && !Number.isFinite(when)) throw new Error('Invalid scheduled time.');
-    if (normalized.some(u => /\.mpd(?:[?#]|$)/i.test(u))) throw new Error('DASH streams need a muxing engine; direct files and non-encrypted HLS VOD are supported.');
     if (directory !== undefined && (typeof directory !== 'string' || !path.isAbsolute(directory))) throw new Error('Choose an absolute save folder.');
     if (category !== undefined && ![...Object.keys(CATEGORY), 'Other'].includes(category)) throw new Error('Invalid category.');
     if (description !== undefined && (typeof description !== 'string' || description.length > 4096)) throw new Error('Description is too long.');
@@ -364,13 +364,14 @@ export class DownloadEngine extends EventEmitter {
       await this.assemble(d,dir,signal,[result.output],true);return;
     }
     const headers = cleanHeaders(d.headers);
+    if (/\.mpd(?:[?#]|$)/i.test(d.url)) return this.runHls(d,headers,signal,true);
     if (/\.m3u8(?:[?#]|$)/i.test(d.url)) { await this.runHls(d, headers, signal); return; }
     if(d.audioUrl){await this.runPairedTracks(d,headers,signal);return;}
     const info = await probe(d.url, headers, signal);
     rejectLoginPage(d, info);
     const mime = String(info.headers['content-type'] || '');
     if (/mpegurl/i.test(mime)) { await this.runHls(d, headers, signal); return; }
-    if (/dash\+xml/i.test(mime)) throw new Error('DASH streams need a muxing engine, which is not included yet.');
+    if (/dash\+xml/i.test(mime)) return this.runHls(d,headers,signal,true);
     if (!d.explicitFilename) { d.filename = suggestedName(info.url, info.headers['content-disposition']); if (!d.explicitCategory) d.category = categoryFor(d.filename); }
     const dir = path.join(this.partsDirectory, d.id);
     await fs.mkdir(dir, { recursive: true });
@@ -634,9 +635,9 @@ export class DownloadEngine extends EventEmitter {
     catch (error) { d.cleanupError = `Downloaded file is complete; temporary segments could not be removed: ${error.message}`; }
     this.emit('complete', { ...d });
   }
-  async runHls(d, headers, signal) {
-    const plan = await resolveHls(d.url, headers, signal);
-    if (d.audioUrl) plan.audio = await resolveHls(d.audioUrl, scopedHeaders(headers, d.url, d.audioUrl), signal);
+  async runHls(d, headers, signal, dash=false) {
+    const plan = await (dash ? resolveDash : resolveHls)(d.url, headers, signal);
+    if (!dash && d.audioUrl) plan.audio = await resolveHls(d.audioUrl, scopedHeaders(headers, d.url, d.audioUrl), signal);
     const videoCount = plan.urls.length;
     if (plan.audio) { plan.urls.push(...plan.audio.urls); plan.identity += ':' + plan.audio.identity; plan.extension = '.mp4'; }
     const dir = path.join(this.partsDirectory, d.id);
@@ -644,7 +645,7 @@ export class DownloadEngine extends EventEmitter {
       await fs.rm(dir, { recursive: true, force: true }); d.segments = [];
     }
     await fs.mkdir(dir, { recursive: true });
-    d.playlistIdentity = plan.identity; d.duration = plan.duration; d.resumable = true; d.kind = 'hls';
+    d.playlistIdentity = plan.identity; d.duration = plan.duration; d.resumable = true; d.kind = dash?'dash':'hls';
     if (!d.explicitFilename && !d.hlsFilenameResolved) { d.filename = safeFilename(d.filename.replace(/\.(m3u8|mpd)$/i, '') + plan.extension); d.hlsFilenameResolved = true; }
     if (!d.explicitCategory) d.category = 'Video';
     d.total = null; d.downloaded = 0;
@@ -670,7 +671,8 @@ export class DownloadEngine extends EventEmitter {
           const out = await fs.open(temp, 'w'); let response;
           try {
             response = await request(segment.url, { headers: scopedHeaders(headers, plan.source, segment.url), signal: groupSignal });
-            if (response.statusCode !== 200) throw new Error(`HLS segment returned HTTP ${response.statusCode}.`);
+            rejectLoginPage(d,response);
+            if (response.statusCode !== 200) throw new Error(`Media segment returned HTTP ${response.statusCode}.`);
             const expected = Number(response.headers['content-length']);
             for await (const chunk of response) { groupSignal.throwIfAborted(); await this.throttle(chunk.length, groupSignal,d); await out.writeFile(chunk); segment.downloaded += chunk.length; d.downloaded += chunk.length; }
             if (Number.isFinite(expected) && expected !== segment.downloaded) throw new Error('Incomplete HLS segment.');

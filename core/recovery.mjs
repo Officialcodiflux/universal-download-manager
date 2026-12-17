@@ -18,7 +18,7 @@ export function forHistory(download) {
       saved.notice = 'Temporary link expired. Refresh the download address.';
     }
   }
-  if (saved.kind === 'hls') saved.segments = saved.segments.map(({url,...segment})=>segment);
+  if (['hls','dash'].includes(saved.kind)) saved.segments = saved.segments.map(({url,...segment})=>segment);
   for (const key of ['error','notice','cleanupError']) {
     if (saved[key]) saved[key] = saved[key].replace(/https?:\/\/\S+/gi,'[link]');
   }

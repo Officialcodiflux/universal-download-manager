@@ -67,3 +67,21 @@ test('paired HLS produces decodable MP4 or actual audio-only MP3 as requested', 
   assert.match(metadata.stderr,/Audio: mp3/);
   assert.doesNotMatch(metadata.stderr,/Video:/);
 });
+
+test('a static DASH manifest yields decodable video and audio tracks',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'udm-direct-pair-'));
+  const run=promisify(execFile);
+  await run(ffmpeg,['-v','error','-f','lavfi','-i','color=c=blue:s=160x90:r=10','-t','1','-an','-c:v','libx264',path.join(root,'video.mp4')],{windowsHide:true});
+  await run(ffmpeg,['-v','error','-f','lavfi','-i','sine=frequency=440','-t','1','-c:a','aac',path.join(root,'audio.m4a')],{windowsHide:true});
+  const server=http.createServer(async(req,res)=>{try{const bytes=await fs.readFile(path.join(root,path.basename(req.url)));res.setHeader('content-length',bytes.length);res.end(req.method==='HEAD'?undefined:bytes);}catch{res.writeHead(404);res.end();}});
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const engine=await new DownloadEngine({dataDirectory:path.join(root,'state'),downloadDirectory:path.join(root,'out'),tickMs:20}).init();
+  t.after(async()=>{await engine.close();server.closeAllConnections();await new Promise(r=>server.close(r));await fs.rm(root,{recursive:true,force:true});});
+  const base=`http://127.0.0.1:${server.address().port}`;
+  await fs.writeFile(path.join(root,'movie.mpd'),'<MPD><Period><AdaptationSet mimeType="video/mp4"><Representation><BaseURL>video.mp4</BaseURL></Representation></AdaptationSet><AdaptationSet mimeType="audio/mp4"><Representation><BaseURL>audio.m4a</BaseURL></Representation></AdaptationSet></Period></MPD>');
+  await engine.add({url:base+'/movie.mpd'});
+  const d=engine.downloads[0],end=Date.now()+15000;
+  while(!['complete','error'].includes(d.status)&&Date.now()<end)await delay(25);
+  assert.equal(d.status,'complete',d.error);assert.equal(d.kind,'dash');
+  await run(ffmpeg,['-v','error','-i',d.path,'-map','0:v:0','-map','0:a:0','-f','null','-'],{windowsHide:true});
+});
