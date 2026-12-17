@@ -165,3 +165,35 @@ body.add-window,body.scheduler-window{background:#f0f0f0}
 #queue-line[hidden],#checksum-line[hidden]{display:none}
 #refresh-dialog{width:min(440px,94vw)}
 #fresh-url{width:100%;margin-top:8px}
+/* Compact desktop surfaces */
+body{font-family:"Segoe UI",system-ui,sans-serif}
+.toolbar{background:#f6f8fb;border-bottom:1px solid #d6dee9;gap:2px;padding:4px 7px}
+.toolbar .tool{flex:1;max-width:95px;border-radius:7px}
+.toolbar .tool span{max-width:none;font-size:11px}
+.toolbar .tool svg{width:27px;height:27px}
+.toolbar .tool:not(:disabled) svg{stroke:#24558c}
+.toolbar .tool:not(:disabled):hover{background:#deebfb}
+.toolbar #new-download svg{stroke:#148473}
+.categories{width:177px;margin:0;border:0;background:#112c4e}
+.categories .tree-item{min-height:22px;font-size:12px;padding-inline:6px}
+.categories .tree-item .count{margin-left:auto}
+.brand{padding:10px}
+.brand div span{font-size:10px}
+.status-bar{height:28px;gap:6px;background:#f6f8fb;color:#40536b;font-size:11px}
+.status-bar>span{border:0;box-shadow:none}
+#theme-switch{background:transparent;color:#22659b;border:0;cursor:pointer;font:inherit}
+#speed-spark{width:120px;height:18px}
+#file-spark{width:100%;height:50px}
+.download-row td{height:24px;padding:3px 5px}
+.download-row:nth-child(even):not(.selected){background:#f6f9fd}
+.download-row.selected td{background:#dbeafa;color:#0f3767}
+.download-row:hover:not(.selected) td{background:#ecf4ff}
+.download-row .row-status{border-radius:4px}
+:root[data-theme=dark]{color-scheme:dark;--surface:#132235;--raised:#1d3048;--line:#344b65;--ink:#e2ebf6}
+:root[data-theme=dark] :is(body,dialog,.table-scroll,.main-pane,.app-shell,.dialog-body,.category-tree,.download-row,.download-row td,.status-bar,.completion,.row-menu,.row-menu-item,.empty-state,.download-table,.scheduled-list,fieldset,.details-content,form,.view-bar,.integration-card,.browser-card){background:var(--surface);color:var(--ink);border-color:var(--line)}
+:root[data-theme=dark] :is(.toolbar,.dialog-footer,.dialog-title,.status-bar,th,th button,.view-tabs,.view-tab,input,select,textarea,.small-button,.button,.detail-tab,.transfer-source,.list-search,.download-row:nth-child(even) td){background:var(--raised);color:var(--ink);border-color:var(--line);box-shadow:none}
+:root[data-theme=dark] :is(.toolbar .tool span,.field-help,#queue-feedback,#queue-summary,#theme-switch,.scheduled-item,legend,dt,dd,.download-row .file-name){color:#c4ddf5}
+:root[data-theme=dark] .toolbar .tool:not(:disabled) svg{stroke:#82c7fb}
+:root[data-theme=dark] :is(.toolbar .tool:not(:disabled):hover,.download-row:hover td,.download-row.selected td,.row-menu-item:hover,.view-tab.selected,.button.primary){background:#235084;color:#fff}
+:root[data-theme=dark] .toolbar .tool:disabled{opacity:.42}
+:root[data-theme=dark] .download-row td .row-status{color:#f6f9ff;background:#315375}

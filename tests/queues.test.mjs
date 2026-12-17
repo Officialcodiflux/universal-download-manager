@@ -50,3 +50,12 @@ test('report distinguishes missing files, duplicates and errors without includin
   assert.deepEqual(report.counts,{duplicates:1,missing:1,error:1});
   assert.ok(!JSON.stringify(report).includes('https://'));
 });
+test('per-file limits do not change global preferences or another download',async t=>{
+  const e=await fixture(t);
+  const [id]=await e.add({urls:links(0,2),queueOnly:true});
+  await e.fileLimit(id,256);
+  assert.equal(e.downloads[0].fileSpeed,256);
+  assert.equal(e.downloads[1].fileSpeed,undefined);
+  assert.equal(e.settings.speedLimitKbps,0);
+  await assert.rejects(e.fileLimit(id,-1));
+});

@@ -226,6 +226,7 @@ if (process.argv.includes('--native-host')) {
           }
           showProgress(progress);
         },
+        fileLimit: ({id,speed}) => engine.fileLimit(id,speed),
         bulk: options => engine.bulk(options),
         setQueue: options => engine.setQueue(options),
         refreshAddress: ({id,url}) => engine.refreshAddress(id,url),

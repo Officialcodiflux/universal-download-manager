@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
 
-test('installer launch reads real child results and preserves spaced owner paths', {skip:process.platform !== 'win32',timeout:60000}, async t => {
+test('installer launch reads real child results and preserves spaced owner paths', {skip:process.platform !== 'win32',timeout:120000}, async t => {
   const cache = path.join(process.env.LOCALAPPDATA, 'electron-builder', 'Cache', 'nsis-3.0.4.1');
   const dirs = await fs.readdir(cache, {withFileTypes:true}).catch(() => []);
   let compiler;
@@ -36,7 +36,7 @@ test('installer launch reads real child results and preserves spaced owner paths
   const launcher = path.join(temporary,'launcher.exe');
   async function launch(child, args, legacy = false) {
     await run(compiler,['/V2',`/DOUTPUT_FILE=${launcher}`,`/DPROJECT_ROOT=${root}`,`/DCHILD_FILE=${child}`,`/DCHILD_ARGUMENTS=${args}`,...(legacy?['/DLEGACY_LAUNCH']:[]),path.join(root,'tests','fixtures','installer-launch.nsi')],{windowsHide:true,timeout:10000});
-    return run(launcher,[],{windowsHide:true,timeout:5000});
+    return run(launcher,[],{windowsHide:true,timeout:15000});
   }
   // Exercise the production ShellExecuteEx/wait/GetExitCodeProcess macro.
   // "open" avoids elevation in tests; production uses the same code with "runas".

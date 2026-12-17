@@ -89,6 +89,7 @@ export class DownloadEngine extends EventEmitter {
     this.statePath = path.join(dataDirectory, 'downloads.json');
     this.partsDirectory = path.join(dataDirectory, 'parts');
     this.queueRates = new Map();
+    this.fileRates = new Map();
     this.settings = { queues:[], defaultDirectory: downloadDirectory, maxConcurrent: 3, connections: 8, speedLimitKbps: 0, categoryDirectories: withDefaultCategoryFolders({}, downloadDirectory), notifyOnComplete: true, revealOnComplete: false, confirmBrowserDownloads: true, startWithWindows: true };
     this.downloads = [];
     this.jobs = new Map();
@@ -334,21 +335,43 @@ export class DownloadEngine extends EventEmitter {
           d.speed = 0;
           // Keep the job owned until all cleanup and its final checkpoint finish.
           try { await this.persist(); } catch (error) { d.status = 'error'; d.error = `History checkpoint failed: ${error.message}`; }
-          this.jobs.delete(d.id); if (!this.jobs.size) this.rateNext = 0; this.changed(); this.tick();
+          this.jobs.delete(d.id); this.fileRates.delete(d.id);
+          if (![...this.jobs.values()].some(job=>job.queue===d.queue)) this.queueRates.delete(d.queue);
+          if (!this.jobs.size) this.rateNext = 0; this.changed(); this.tick();
         });
       }
     }
   }
+  async fileLimit(id,speed) {
+    const d=this.downloads.find(d=>d.id===id && !d.handoff);
+    if (!d || !Number.isInteger(speed) || speed<0 || speed>1048576) throw Error('Choose a valid file limit in KB/s.');
+    d.fileSpeed=speed;
+    this.fileRates.delete(id);
+    await this.persist(); this.changed();
+  }
   async throttle(bytes, signal, d) {
     const speed=this.settings.queues.find(r=>r.name===d?.queue)?.speed;
     const global=this.settings.speedLimitKbps;
-    if (!speed && !global) return;
+    const file=d?.fileSpeed;
+    if (!speed && !global && !file) return;
     const now=Date.now();
-    const when=Math.max(now,global?this.rateNext:0,speed?this.queueRates.get(d.queue)||0:0);
-    if (speed) this.queueRates.set(d.queue,when+bytes*1000/(speed*1024));
-    if (global) this.rateNext=when+bytes*1000/(global*1024);
-    const wait=when-now;
-    if (wait) await delay(wait, undefined, { signal });
+    // Wait for the narrowest budget first. A slow file must not reserve
+    // global bandwidth several seconds ahead of unrelated downloads.
+    if (file) {
+      const when=Math.max(now,this.fileRates.get(d.id)||0);
+      this.fileRates.set(d.id,when+bytes*1000/(file*1024));
+      if (when>now) await delay(when-now,undefined,{signal});
+    }
+    if (speed) {
+      const time=Date.now(), when=Math.max(time,this.queueRates.get(d.queue)||0);
+      this.queueRates.set(d.queue,when+bytes*1000/(speed*1024));
+      if (when>time) await delay(when-time,undefined,{signal});
+    }
+    if (global) {
+      const time=Date.now(), when=Math.max(time,this.rateNext);
+      this.rateNext=when+bytes*1000/(global*1024);
+      if (when>time) await delay(when-time,undefined,{signal});
+    }
   }
   async run(d, signal) {
     d.status = 'probing'; d.error = null; d.notice = null; this.changed();
