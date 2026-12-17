@@ -5,6 +5,7 @@ if (process.argv.includes('--native-host')) {
   require('../integration/native-host.cjs').runNativeHost();
 } else {
   const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, Tray, Menu, nativeImage, Notification } = require('electron');
+  const support=require('./platform.cjs').platformSupport();
   app.setName('UDM');
   // AppData writes can be virtualized when launched by an MSIX development app.
   // Chrome launched normally must see the same connector, bridge, and history.
@@ -33,7 +34,7 @@ if (process.argv.includes('--native-host')) {
       const { startBridge } = await import('../core/bridge.mjs');
       engine = await new DownloadEngine({ dataDirectory: app.getPath('userData'), downloadDirectory: app.getPath('downloads') }).init();
       const syncStartupSetting = () => {
-        if (process.platform !== 'win32' || !app.isPackaged) return;
+        if (!support.loginItem || !app.isPackaged) return;
         app.setLoginItemSettings({ openAtLogin: engine.settings.startWithWindows !== false, path: app.getPath('exe'), args: ['--background'] });
       };
       syncStartupSetting();
@@ -44,7 +45,7 @@ if (process.argv.includes('--native-host')) {
       await fileIcons.load(engine.downloads);
       let desktopReady;
       const readyForDownloads = new Promise(resolve => { desktopReady = resolve; });
-      try { bridge = await startBridge(engine, { dataDirectory: app.getPath('userData'), onHandoff: async id => {
+      if (support.nativeBrowser) try { bridge = await startBridge(engine, { dataDirectory: app.getPath('userData'), onHandoff: async id => {
         await readyForDownloads;
         await handlers.openProgress({id}).catch(()=>{});
       }, onDownload: async payload => {
@@ -60,7 +61,7 @@ if (process.argv.includes('--native-host')) {
       const root = path.join(__dirname, '..');
       const appIconPath = path.join(root, 'assets', 'app-icon.png');
       let integrationRoot = root;
-      if (app.isPackaged) {
+      if (support.nativeBrowser && app.isPackaged) {
         const fs = require('node:fs/promises');
         integrationRoot = path.join(sharedDataDirectory, 'BrowserIntegration');
         await fs.mkdir(integrationRoot, { recursive: true });
@@ -77,18 +78,19 @@ if (process.argv.includes('--native-host')) {
           `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${quoteBatch(app.getPath('exe'))}" "%~dp0native-host.cjs"\r\n`);
       }
       // Use the bundled runtime even in development; browsers need not inherit Node's PATH.
-      if (!app.isPackaged) {
+      if (support.nativeBrowser && !app.isPackaged) {
         const fs = require('node:fs/promises');
         await fs.writeFile(path.join(integrationRoot, 'integration', 'native-host.cmd'), `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${app.getPath('exe').replaceAll('%', '%%')}" "%~dp0native-host.cjs"\r\n`);
       }
       const browserSetup = require('./browser-setup.cjs');
       let connectedBrowsers = [], browsers = [], connectionError = '';
-      await require('./browser-registration.cjs').prepareNativeHost(integrationRoot, app.getPath('exe'));
+      if (support.nativeBrowser) await require('./browser-registration.cjs').prepareNativeHost(integrationRoot, app.getPath('exe'));
       // Keep the browser intent in the launch configuration as well as the
       // connector. This lets an upgraded desktop repair an older connector
       // before that connector has been replaced on disk.
-      await require('node:fs/promises').writeFile(path.join(integrationRoot, 'integration', 'desktop-launch.json'), JSON.stringify({executable:app.getPath('exe'),args:app.isPackaged ? ['--browser-download'] : [root,'--browser-download']}));
+      if (support.nativeBrowser) await require('node:fs/promises').writeFile(path.join(integrationRoot, 'integration', 'desktop-launch.json'), JSON.stringify({executable:app.getPath('exe'),args:app.isPackaged ? ['--browser-download'] : [root,'--browser-download']}));
       const connectBrowsers = async () => {
+        if (!support.nativeBrowser) { connectionError='Browser integration is currently available on Windows.'; return; }
         try {
           const inspectedBrowsers = await require('./browser-registration.cjs').connectInstalledBrowsers({ dataDirectory: app.getPath('userData'), integrationRoot }, { includeSetupState: true });
           connectedBrowsers = inspectedBrowsers.filter(browser => browser.connected);
@@ -125,10 +127,14 @@ if (process.argv.includes('--native-host')) {
       }, 15000);
       browserScan.unref();
       const integration = async () => { await connectBrowsers(); return integrationInfo(); };
-      const integrationInfo = () => ({ port: bridge?.port || null, connectedBrowsers, browsers, connectionError, extensionPath: path.join(integrationRoot, 'extension'), integrationPath: path.join(integrationRoot, 'integration'), packaged: app.isPackaged, executable: app.getPath('exe') });
+      const integrationInfo = () => ({ support, port: bridge?.port || null, connectedBrowsers, browsers, connectionError, extensionPath: path.join(integrationRoot, 'extension'), integrationPath: path.join(integrationRoot, 'integration'), packaged: app.isPackaged, executable: app.getPath('exe') });
       const snapshot = () => ({ ...engine.snapshot(), integration: integrationInfo(), fileIcons: fileIcons.snapshot() });
       const shutdownServices = () => shutdownPromise ||= Promise.resolve().then(() => bridge?.close()).then(() => engine?.close());
       const openIntegrationWindow = async () => {
+        if (!support.nativeBrowser) {
+          await dialog.showMessageBox(window,{message:'Browser integration is currently available on Windows.',detail:'Use Add URL for direct links on this platform.'});
+          return;
+        }
         if (integrationWindow && !integrationWindow.isDestroyed()) { showProgress(integrationWindow); return; }
         integrationWindow = new BrowserWindow({show:false,width:700,height:620,minWidth:620,minHeight:480,title:'Browser integration',icon:appIconPath,backgroundColor:'#f0f0f0',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
         integrationWindow.setMenu(null);
@@ -240,7 +246,13 @@ if (process.argv.includes('--native-host')) {
             if (d.status !== 'complete' || !d.path) throw new Error('This download has not finished.');
             // Opening a potentially executable file always requires an explicit user action.
             const result = await shell.openPath(d.path); if (result) throw new Error(result);
+          } else if (action === 'source') {
+            const source=new URL(d.headers?.referer || d.url);
+            if (!['http:','https:'].includes(source.protocol) || source.username || source.password)
+              throw new Error('No original page available.');
+            await shell.openExternal(source.origin+source.pathname);
           } else if (action === 'openWith') {
+            if (!support.windowsShell) return shell.showItemInFolder(d.path || d.directory);
             if (d.status !== 'complete' || !d.path) throw new Error('This download has not finished.');
             await new Promise((resolve,reject)=>require('node:child_process').execFile(path.join(process.env.SystemRoot||'C:\\Windows','System32','OpenWith.exe'),[d.path],{windowsHide:true},error=>error?reject(error):resolve()));
           } else if (action === 'reveal') { if (d.path) shell.showItemInFolder(d.path); else await shell.openPath(d.directory); }
@@ -258,8 +270,12 @@ if (process.argv.includes('--native-host')) {
         openAdd: openAddWindow,
         openScheduler: openSchedulerWindow
       };
-      handlers.registerBrowser = data => require('./browser-registration.cjs').registerBrowser(data, { dataDirectory: app.getPath('userData'), integrationRoot });
+      handlers.registerBrowser = data => {
+        if (!support.nativeBrowser) throw new Error('Windows integration only.');
+        return require('./browser-registration.cjs').registerBrowser(data, {dataDirectory:app.getPath('userData'),integrationRoot});
+      };
       handlers.browserSetup = async ({ action, browser } = {}) => {
+        if (!support.nativeBrowser) throw new Error('Windows integration only.');
         if (action === 'store') {
           const { EXTENSION_ID, storeBrowser } = require('./extension-store.cjs');
           if (!storeBrowser(browser)) throw new Error('Store setup is unavailable for this browser.');
@@ -333,7 +349,7 @@ if (process.argv.includes('--native-host')) {
         { label: 'File', submenu: [ { label: 'Download properties…', click: command('details') }, { label: 'Remove selected', accelerator: 'Delete', click: command('remove') }, { label: 'Remove completed downloads', click: command('removeCompleted') } ] },
         { label: 'Downloads', submenu: [ { label: 'Pause all', click: command('pauseAll') }, { label: 'Stop all', click: command('pauseAll') }, { type: 'separator' }, { label: 'Delete all completed', click: command('removeCompleted') }, { type: 'separator' }, { label: 'Find', accelerator: 'CmdOrCtrl+F', click: command('find') }, { type: 'separator' }, { label: 'Scheduler…', click: command('scheduler') }, { label: 'Start queue', click: command('resumeAll') }, { label: 'Stop queue', click: command('pauseAll') }, { label: 'Speed limiter…', click: command('settings') }, { type: 'separator' }, { label: 'Options…', click: command('settings') } ] },
         { label: 'View', submenu: [ { label: 'All downloads', click: command('all') }, { role: 'togglefullscreen' }, { type: 'separator' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' } ] },
-        { label: 'Help', submenu: [ { label: 'Browser integration…', click: command('integration') }, { label: 'Check for updates…', click: () => updateController?.check({ manual: true }) }, { type: 'separator' }, { label: 'About UDM', click: async () => {
+        { label: 'Help', submenu: [ { label: 'Browser integration…', click: command('integration') }, { label: 'Check for updates…', enabled:support.releaseUpdates, click: () => updateController?.check({ manual: true }) }, { type: 'separator' }, { label: 'About UDM', click: async () => {
           const homepage = 'https://github.com/Officialcodiflux/universal-download-manager';
           const { response } = await dialog.showMessageBox(window, { type: 'none', icon: appIconPath, title: 'About UDM', message: `UDM - Universal Download Manager ${app.getVersion()}`,
             detail: `Download Faster. Manage Everything.\n\nDeveloped by Codiflux.\nDeveloper: Muneeb Ali\nContact: +92-3395325053\n© ${new Date().getFullYear()} Codiflux. Released under the MIT License.\n\n${homepage}`,
@@ -369,7 +385,8 @@ if (process.argv.includes('--native-host')) {
       tray.on('click', showDashboard);
       tray.on('double-click', showDashboard);
       window.on('minimize', dismissBrowserIntegration);
-      window.on('close', event => { if (!quitting) { event.preventDefault(); dismissBrowserIntegration(); window.hide(); } });
+      if (support.trayClose) window.on('close', event => { if (!quitting) { event.preventDefault(); dismissBrowserIntegration(); window.hide(); } });
+      else window.on('closed',()=>app.quit());
       app.on('activate', showDashboard);
       const { autoUpdater } = require('electron-updater');
       updateController = require('./updater.cjs').createUpdateController({
@@ -390,7 +407,7 @@ if (process.argv.includes('--native-host')) {
           autoUpdater.quitAndInstall(false, true);
         }
       });
-      updateController.start();
+      if (support.releaseUpdates) updateController.start();
       openBrowserSetup = openIntegrationWindow;
       if (browserSetupRequested) await openBrowserSetup();
     }).catch(error => { dialog.showErrorBox('UDM could not start', error.stack || error.message); quitting = true; app.quit(); });

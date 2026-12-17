@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { request, cleanHeaders } from './http.mjs';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -61,6 +62,12 @@ export async function startBridge(engine, { dataDirectory, port = 17843, onDownl
       }
       if (req.url === '/handoff/prepare') {
         if (tickets.size >= 64 || typeof body.url !== 'string' || body.urls) throw new Error('Invalid or busy handoff.');
+        // Leave authentication challenges and non-replayable endpoints in
+        // the browser. Never forward session credentials during this probe.
+        const check=await request(body.url,{method:'HEAD',headers:cleanHeaders(),signal:AbortSignal.timeout(5000)});
+        check.destroy();
+        if (![200,206].includes(check.statusCode) || /^(text\/html|application\/(?:xhtml\+xml|json))/i.test(check.headers['content-type']||''))
+          throw new Error('Keep this transfer in the browser.');
         const key = randomBytes(32).toString('hex');
         const [id] = await engine.add({url:body.url, referer:body.referer, filename:body.filename,
           reviewOnly:true, reuseActive:true, handoff:key});

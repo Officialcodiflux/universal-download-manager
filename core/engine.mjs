@@ -114,7 +114,7 @@ export class DownloadEngine extends EventEmitter {
     return this;
   }
   snapshot() {
-    return { downloads: this.downloads.filter(d=>!d.handoff).map(({ segments, headers, validator, sabr, ...d }) => ({ ...d,
+    return { downloads: this.downloads.filter(d=>!d.handoff).map(({ segments, headers, validator, sabr, ...d }) => ({ ...d, hasSource:Boolean(headers?.referer),
       streamProgress: ['dash','hls'].includes(d.kind)?streamProgress(segments||[]):undefined,
       connectionsProgress: (segments || []).map(s => ({ start: s.start, end: s.end, downloaded: s.downloaded,
         total: s.end === null ? null : s.end - s.start + 1,
@@ -402,7 +402,12 @@ export class DownloadEngine extends EventEmitter {
     if (d.restartApproved || !info.ranges || !info.validator || d.validator !== info.validator || d.total !== info.total ||
         (d.refreshed && !info.validator.startsWith('"'))) {
       // Check disk as well as checkpoints after an unclean shutdown.
-      const partial = d.segments.some(s=>s.downloaded>0) || (await fs.readdir(dir)).some(name=>name.endsWith('.part'));
+      let partial = d.segments.some(s=>s.downloaded>0);
+      if (!partial) {
+        for (const file of await fs.readdir(dir)) {
+          if (/^\d+\.part$/.test(file) && (await fs.stat(path.join(dir,file))).size>0) { partial=true; break; }
+        }
+      }
       if (partial && !d.restartApproved) {
         d.restartRequired = true;
         d.notice = 'Cannot verify the previous bytes. Use Refresh download address or Restart from zero.';

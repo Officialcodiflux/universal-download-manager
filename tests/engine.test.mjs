@@ -1181,6 +1181,8 @@ test('native handoff reserves before starting and a ticket cannot release anothe
   t.after(()=>bridge.close());
   const send = payload => submitDownload(sanitizeRequest(payload),readBridge(path.join(dataDirectory,'bridge.json')));
   const prepare = () => send({action:'prepare',url:f.url+'/file.bin'});
+  await assert.rejects(send({action:'prepare',url:f.url+'/missing'}),/browser/);
+  assert.equal(f.engine.downloads.length,0);
   const first = await prepare();
   assert.equal(f.engine.snapshot().downloads.length,0);
   assert.equal(f.engine.jobs.size,0);
@@ -1286,4 +1288,15 @@ test('worker pool resumes a large file with a changed connection budget',async t
   assert.equal(d.connections,2);
   assert.equal(d.status,'complete',d.error);
   assert.equal(digest(await fs.readFile(d.path)),digest(f.data));
+});
+
+test('an empty part left on disk does not require destructive restart approval', async t=>{
+  const f=await fixture(t);
+  const [id]=await f.engine.add({url:f.url+'/plain',queueOnly:true});
+  const dir=path.join(f.engine.partsDirectory,id);
+  await fs.mkdir(dir);
+  await fs.writeFile(path.join(dir,'0.part'),'');
+  await f.engine.action(id,'resume');
+  await until(()=>['complete','error'].includes(f.engine.downloads[0].status));
+  assert.equal(f.engine.downloads[0].status,'complete');
 });

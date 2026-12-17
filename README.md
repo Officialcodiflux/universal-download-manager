@@ -4,6 +4,11 @@
 
 **Download Faster. Manage Everything.**
 
+Development branch — see [internal checks and remaining validation](docs/INTERNAL-VALIDATION.md).
+The installer linked below is the previous public build. Changes here include
+reviewed page links, named queues, CSV import, fresh direct URLs, optional SHA-256,
+a dark theme and selected static unencrypted DASH formats.
+
 A Windows download manager with a compact desktop interface and browser video
 buttons. Original open-source implementation; not affiliated with Internet
 Download Manager and not a complete feature-for-feature replacement.
@@ -32,7 +37,7 @@ one manual "Load unpacked" setup; browser-store listings are not available.
 - Download File Info with save location, category, Download Later, Start and Cancel.
 - Separate progress and completion windows, duplicate-active-download prevention.
 
-YouTube uses captured browser-session data and the GoogleVideo SABR transport
+YouTube uses selected player metadata and the GoogleVideo SABR transport
 library. It is not a promise of universal site support or DRM circumvention.
 The legacy manual watch-URL resolver optionally uses yt-dlp; browser quality
 selection does not invoke it. Firefox YouTube capture has not reached parity.
@@ -72,7 +77,8 @@ installer testing, browser-store packaging, and accessibility.
 
 ## Privacy and licensing
 
-Media request credentials are held in memory, not stored in download history.
+The extension does not collect outgoing request headers or raw request bodies.
+Known temporary links are excluded from persistent history. Other URLs can contain sensitive data.
 History and browser-integration configuration are stored locally in
 `%USERPROFILE%\.udm`. The bridge is authenticated and loopback-only.
 Do not publish this directory or browser profiles in issues.

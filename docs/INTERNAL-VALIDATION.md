@@ -1,0 +1,38 @@
+# Development branch validation
+
+This branch is for internal testing. Keep the public release and version unchanged while the remaining checks are open.
+
+## Local checks
+
+- Run `npm ci` and `npm test` on a clean checkout. Windows CI also builds the installer and runs the NSIS fixture. A built installer alone does not verify a fresh user profile, UAC or extension permissions.
+- Run `node benchmarks/archive-queue.mjs` for a synthetic 348-file ZIP workload with a three-file limit. It stops and reopens the engine, refreshes a rejected link, verifies 347 good files by SHA-256, rejects a deliberately damaged download and removes a good file to check the missing-file report. It does not access any Google account.
+- Run `node benchmarks/ranges.mjs 1 2 4 8 16 32` to compare three trials per limit. The fixture deliberately slows requests starting at byte zero. Results include server CPU time. Peak memory is cumulative for the process. Some virtual file systems report zero write operations. Record wall time, OS disk counters and memory separately on Windows before making a performance claim.
+
+### Example loopback results
+
+Median MB/s for a 32 MiB test file on the same Linux host. The new engine distributes pieces over available workers. This experiment favors that algorithm. CPU use increased on several runs. A real 100 Mbps link and a normal server are still needed to check sustained Internet throughput.
+
+| Connections | Original 1.0.3 | Worker pool |
+| --- | --- | --- |
+| 1 | 10.24 | 10.29 |
+| 2 | 20.52 | 76.78 |
+| 4 | 40.38 | 126.14 |
+| 8 | 69.33 | 140.40 |
+| 16 | 124.74 | 172.07 |
+| 32 | 146.53 | 153.22 |
+
+Do not change the default connection count based on this fixture. The evidence does not isolate a CPU bottleneck in Node. Retain the current engine and profile hashing, disk writes and renderer updates separately before considering a native implementation.
+
+## Recovery and account boundaries
+
+Only the same-origin referring page path, when available in the current session, can be opened using Refresh download address. Copy a new direct URL yourself. UDM rechecks range support, size and a strong validator before reusing bytes from an updated address. A server that changes the resource requires an explicit restart. Check a real forced Windows restart separately from orderly shutdown.
+
+Use a disposable, authorized export for live Drive or Takeout validation. Known Google export and sign-in URLs remain in the browser. Never copy cookies, authorization headers or raw browser requests. The extension checks public access before taking a file. HEAD-only denial can leave a public download in the browser too. Test signed link expiry, one-use URLs and browser cancellations before widening detection. The signed query filter recognizes known parameter names only. Keep diagnostic logs private.
+
+## Automation and platform decisions
+
+- Page links are scoped to the current page. The popup lists up to 100 matching candidates. The user chooses which to queue. No automatic crawling of related hosts. Playlist choices are limited to visible links and use the optional manual YouTube resolver. Test actual permitted media separately.
+- Keep extraction opt-in. A future ZIP extractor needs path traversal, link, collision, decompression ratio and space tests before it can write files. Use existing category folders. Avoid automatically reading or deleting a duplicate on disk. A matching name or URL cannot prove equal file contents. A future duplicate report can verify same-sized candidates with SHA-256 on demand.
+- Prefer manual network speed profiles before automatic hotspot detection. A network name alone cannot reliably classify a metered connection. Queue and file limits remain available. Automatic PC shutdown is deferred until a cancellable user confirmation can be tested on Windows.
+- Windows x64 stays the primary target. Linux and macOS development runs skip Windows setup, login settings and updater startup. Validate native dialogs and direct downloads from source first, then package per OS with local FFmpeg, native messaging manifests and appropriate signing. Test Windows ARM64 on native hardware before enabling architecture-specific updates.
+- For Firefox, test the alternate manifest and native connection before preparing a signed add-on. Validate popups, direct link capture, cancellations and reloads on real browsers. For future Urdu UI, mobile notifications and FTP support, record actual user demand before setting priorities. No external survey has been conducted.
