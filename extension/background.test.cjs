@@ -127,3 +127,13 @@ test('media cache is bounded, deduplicated, and cleared on navigation',async()=>
   h.events.updated(9,{status:'loading'});
   result=await h.request({action:'listForFrame'},sender); assert.equal(result.items.length,0);
 });
+test('only the extension popup may queue a bounded set of direct links',async()=>{
+  const h=harness(),url='https://example.org/file.zip',sender={id:'extension-id'};
+  const msg={action:'queueLinks',urls:[url,url]};
+  for (const [payload,from] of [[msg,{...sender,tab:{id:1}}],[{...msg,urls:[url+'?token=private']},sender]]) {
+    assert.equal((await h.request(payload,from)).ok,false);
+  }
+  assert.equal(h.nativeRequests.length,0);
+  await h.request(msg,sender);
+  assert.deepEqual(h.nativeRequests,[{action:'queue',urls:[url]}]);
+});

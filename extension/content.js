@@ -190,6 +190,16 @@
   addEventListener('scroll', onScroll, {capture:true,signal:listeners.signal}); addEventListener('resize', position, {signal:listeners.signal});addEventListener('popstate',position,{signal:listeners.signal});addEventListener('hashchange',position,{signal:listeners.signal}); document.addEventListener('fullscreenchange',position,{signal:listeners.signal});document.addEventListener('yt-navigate-finish',position,{signal:listeners.signal});
   function onMessage(message, sender, respond) {
     if (!connected() || sender.id !== api.runtime.id || message.action !== 'collectLinks') return;
+    if (message.preview) {
+      const urls = new Set();
+      for (const a of document.querySelectorAll('a[href]')) {
+        const url = direct(a.href);
+        if (url && url.length <= 4096) urls.add(url);
+        if (urls.size === 1000) break;
+      }
+      respond({urls:[...urls]});
+      return;
+    }
     const items = Array.from(document.querySelectorAll('a[href]')).slice(0, 1000).map(a => ({url:direct(a.href), title:a.textContent.trim()})).filter(item => item.url);
     send({action:'remember', items:items.slice(0, 100)}).then(respond,error=>{try{respond({ok:false,error:error.message});}catch{}}).catch(()=>{});
     return true;

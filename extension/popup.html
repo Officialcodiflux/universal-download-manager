@@ -11,9 +11,18 @@
     <div><h1>UDM</h1><p>Browser integration installed</p></div>
   </header>
   <main>
+    <label><input type="checkbox" id="auto" disabled> Send supported downloads to UDM</label>
+    <label><input type="checkbox" id="site" disabled> Keep downloads in the browser on <strong id="host">this site</strong></label>
+    <section hidden id="links">
+      <label><input type="checkbox" id="all"> Select all direct files</label>
+      <div id="files"></div>
+      <button id="queue" disabled>Add selected to queue</button>
+    </section>
+    <p role="status" id="status">Looking for direct file links…</p>
     <p>Play a supported video, then use <strong>Download this video</strong> above the player to choose a quality and send it to the desktop app.</p>
     <p>You can also right-click a file, video, audio, or link and choose <strong>Download with UDM</strong>.</p>
   </main>
   <footer>Keep UDM running. If the video button is missing, open <strong>Browser Integration</strong> in the desktop app, refresh the browser status, and reload the page.</footer>
+  <script src="popup.js"></script>
 </body>
 </html>

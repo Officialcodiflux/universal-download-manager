@@ -1191,3 +1191,14 @@ test('native handoff reserves before starting and a ticket cannot release anothe
   await until(()=>f.engine.downloads.at(-1).status==='complete');
   assert.deepEqual(await fs.readFile(f.engine.downloads.at(-1).path),f.data);
 });
+
+test('a login page must not replace a ZIP even after a successful binary HEAD', async t=>{
+  const f=await fixture(t,{intercept(req,res){
+    if(req.method==='HEAD')return false;
+    res.writeHead(200,{'Content-Type':'text/html; charset=UTF-8'});res.end('<html>sign in</html>');return true;
+  }});
+  await f.engine.add({url:f.url+'/private.zip'});
+  const d=f.engine.downloads[0];
+  await until(()=>['complete','error'].includes(d.status));
+  assert.equal(d.status,'error');assert.match(d.error,/HTML/);assert.equal(d.path,null);
+});

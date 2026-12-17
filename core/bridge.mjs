@@ -40,7 +40,7 @@ export async function startBridge(engine, { dataDirectory, port = 17843, onDownl
     const expected = Buffer.from(`Bearer ${token}`);
     if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) return answer(401, { error: 'Unauthorized.' });
     if (req.method === 'GET' && req.url === '/health') return answer(200, { ok: true, version });
-    if (req.method !== 'POST' || !['/downloads','/formats','/handoff/prepare','/handoff/finish','/handoff/discard'].includes(req.url)) return answer(404, { error: 'Not found.' });
+    if (req.method !== 'POST' || !['/downloads','/formats','/queue','/handoff/prepare','/handoff/finish','/handoff/discard'].includes(req.url)) return answer(404, { error: 'Not found.' });
     if (!String(req.headers['content-type']).startsWith('application/json')) return answer(415, { error: 'JSON required.' });
     let size = 0;
     try {
@@ -54,6 +54,11 @@ export async function startBridge(engine, { dataDirectory, port = 17843, onDownl
       if(req.url==='/formats')return answer(200,{ok:true,items:await youtubeFormats(body.url)});
       // Browser callers cannot select filesystem destinations or arbitrary app actions.
       const payload = { url: body.url, youtubeFormat:body.youtubeFormat, sabr:body.sabr, startNow: body.startNow === true, audioUrl: body.audioUrl, outputFormat:body.outputFormat, urls: body.urls, filename: body.filename, referer: body.referer, headers: body.headers };
+      if (req.url === '/queue') {
+        if (!Array.isArray(body.urls) || body.urls.length>100) throw new Error('Invalid link selection.');
+        const ids=await engine.add({urls:body.urls,queueOnly:true});
+        return answer(201,{ok:true,ids});
+      }
       if (req.url === '/handoff/prepare') {
         if (tickets.size >= 64 || typeof body.url !== 'string' || body.urls) throw new Error('Invalid or busy handoff.');
         const key = randomBytes(32).toString('hex');

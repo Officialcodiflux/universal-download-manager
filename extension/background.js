@@ -95,8 +95,35 @@ async function remember(tabId, items) {
     map[tabId] = prior.slice(-100);
   });
 }
+const hints = new Map();
+const WEB_PAGE = /^(?:text\/html|application\/xhtml\+xml|application\/json)(?:;|$)/i;
+const DOWNLOAD_TYPE = /^(?:application\/(?:zip|pdf|gzip|x-7z-compressed|x-rar-compressed|x-msdownload)|(?:video|audio)\/[\w.+-]+)(?:;|$)/i;
+function fileHint(details, mime) {
+  if (![200,206].includes(details.statusCode) || details.incognito) return;
+  const disposition = details.responseHeaders?.find(h=>h.name.toLowerCase()==='content-disposition')?.value || '';
+  if (!disposition && !WEB_PAGE.test(mime) && details.method === 'GET') return;
+  let name = /(?:^|;)\s*filename\s*=\s*"?([^";]+)/i.exec(disposition)?.[1];
+  const encoded = /filename\*\s*=\s*UTF-8'[^']*'([^;]+)/i.exec(disposition)?.[1];
+  if (encoded) try { name = decodeURIComponent(encoded); } catch {}
+  hints.set(details.url,{name,mime,method:details.method,time:Date.now()});
+  if (hints.size>128) hints.delete(hints.keys().next().value);
+}
+function candidate(item,url) {
+  const cached=hints.get(url);
+  const hint=cached && Date.now()-cached.time<30000 ? cached : {};
+  if (hint.method && hint.method!=='GET' || WEB_PAGE.test(item.mime) || WEB_PAGE.test(hint.mime)) return;
+  const filename=[item.filename,hint.name].filter(Boolean).map(s=>s.split(/[\\/]/).pop())
+    .find(name=>name.length<=255 && !/[\x00-\x1f<>:"|?*]/.test(name) && AUTO_CATCH_FILE.test(name));
+  if (filename || AUTO_CATCH_FILE.test(new URL(url).pathname) || DOWNLOAD_TYPE.test(item.mime || hint.mime)) return {filename};
+}
+function privateSource(url) {
+  const u = new URL(url);
+  return /(^|\.)(?:takeout\.google\.com|drive\.google\.com|drive\.usercontent\.google\.com|accounts\.google\.com)$/i.test(u.hostname)
+    || [...u.searchParams.keys()].some(key=>/^(?:token|signature|sig|access_token|auth|x-amz-signature|x-goog-signature)$/i.test(key));
+}
 api.webRequest.onHeadersReceived.addListener(details => {
   const mime = details.responseHeaders?.find(h => h.name.toLowerCase() === 'content-type')?.value || '';
+  fileHint(details,mime);
   const captured=globalThis.youtubeMedia?.mediaUrl(details.url);
   if(captured && details.tabId>=0 && [200,206].includes(details.statusCode) && /^(video|audio)\//i.test(mime)) {
     const urls=youtubeObserved.get(details.tabId)||[];
@@ -120,7 +147,11 @@ api.runtime.onInstalled.addListener(async () => {
 });
 api.contextMenus.onClicked.addListener(async (info, tab) => {
   try {
-    if (info.menuItemId === 'udm-page') { await api.tabs.sendMessage(tab.id, {action: 'collectLinks'}); await api.action.setBadgeText({tabId: tab.id, text: 'LINK'}); return; }
+    if (info.menuItemId === 'udm-page') {
+      if (api.action.openPopup) await api.action.openPopup();
+      else await api.action.setBadgeText({tabId: tab.id, text: 'LINK'});
+      return;
+    }
     await enqueue({url: info.linkUrl || info.srcUrl, referer: tab?.url},tab?.id);
     await api.action.setBadgeText({tabId: tab.id, text: 'OK'});
   } catch (e) {
@@ -161,13 +192,17 @@ api.downloads?.onCreated?.addListener(async item => {
   try {
     if ((await api.storage.local.get('autoCatch')).autoCatch === false) return;
     const url = httpUrl(item.finalUrl || item.url);
-    if (!url || !AUTO_CATCH_FILE.test(new URL(url).pathname)) return;
+    if (!url || [url,httpUrl(item.url),httpUrl(item.referrer)].filter(Boolean).some(privateSource)) return;
+    const file = candidate(item,url);
+    if (!file) return;
+    const sites = (await api.storage.local.get('browserSites')).browserSites || [];
+    if ([url,httpUrl(item.url),httpUrl(item.referrer)].some(value=>value && sites.includes(new URL(value).hostname))) return;
     const before = await current();
     if (!before || before.paused || before.state !== 'in_progress') return;
     await api.downloads.pause(id);
     paused = true;
     // Preparation is inert even if the reply gets lost. Only finish can start a job.
-    ticket = await withDeadline(nativeSend({action:'prepare',url,referer:safeReferer(item.referrer,url)}), discardTicket);
+    ticket = await withDeadline(nativeSend({action:'prepare',url,filename:file.filename,referer:safeReferer(item.referrer,url)}), discardTicket);
     if (!ticket?.id) throw new Error('Missing UDM reservation.');
     const live = await current();
     if (!live?.paused || live.state !== 'in_progress' || httpUrl(live.finalUrl || live.url) !== url) return;
@@ -206,6 +241,16 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
       return {ok:true};
     }
     if (message.action === 'remember' && sender.tab) { await remember(sender.tab.id, message.items || []); return {ok: true}; }
+    if (message.action === 'previewLinks' && !sender.tab) {
+      const result = await api.tabs.sendMessage(message.tabId,{action:'collectLinks',preview:true},{frameId:0});
+      const urls = [...new Set((result?.urls || []).map(httpUrl).filter(url=>url && !privateSource(url) && AUTO_CATCH_FILE.test(new URL(url).pathname)))];
+      return {ok:true,urls:urls.slice(0,100)};
+    }
+    if (message.action === 'queueLinks' && !sender.tab) {
+      const urls = [...new Set(message.urls.map(httpUrl))];
+      if (!urls.length || urls.length>100 || urls.some(url=>!url || privateSource(url) || !AUTO_CATCH_FILE.test(new URL(url).pathname))) throw new Error('Choose up to 100 direct file links.');
+      return nativeSend({action:'queue',urls});
+    }
     if (message.action === 'download') {
       const tabId=sender.tab?.id ?? message.tabId;
       return enqueue({...message.item, referer: sender.tab?.url || message.item?.referer},tabId);

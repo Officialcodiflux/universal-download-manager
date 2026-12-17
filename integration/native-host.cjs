@@ -71,6 +71,10 @@ function sanitizeSabr(value,downloadUrl) {
   return {videoId,serverAbrStreamingUrl,videoPlaybackUstreamerConfig,clientInfo,formats,videoItag,audioItag};
 }
 function sanitizeRequest(message) {
+  if (message?.action === 'queue') {
+    if (!Array.isArray(message.urls) || !message.urls.length || message.urls.length>100) throw new Error('Invalid link selection.');
+    return {action:'queue',urls:[...new Set(message.urls.map(validateUrl))]};
+  }
   if (['finish','discard'].includes(message?.action)) {
     if (typeof message.id !== 'string' || !/^[0-9a-f]{64}$/.test(message.id)) throw new Error('Invalid handoff ticket.');
     return {action:message.action, id:message.id};
@@ -106,7 +110,7 @@ function readBridge(configPath) {
 function submitDownload(payload, config) {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify(payload);
-    const request = http.request({host:'127.0.0.1',port:config.port,path:['prepare','finish','discard'].includes(payload.action)?'/handoff/'+payload.action:payload.action==='formats'?'/formats':'/downloads',method:'POST',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body),'Authorization':`Bearer ${config.token}`},timeout:payload.action==='formats'?55000:15000}, response => {
+    const request = http.request({host:'127.0.0.1',port:config.port,path:payload.action==='queue'?'/queue':['prepare','finish','discard'].includes(payload.action)?'/handoff/'+payload.action:payload.action==='formats'?'/formats':'/downloads',method:'POST',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body),'Authorization':`Bearer ${config.token}`},timeout:payload.action==='formats'?55000:15000}, response => {
       let result='';
       response.on('data', chunk => { result += chunk; if (result.length > MAX_MESSAGE) response.destroy(new Error('Desktop response too large.')); });
       response.on('error',reject);

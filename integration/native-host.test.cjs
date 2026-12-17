@@ -86,3 +86,8 @@ test('SABR handoff accepts only a bounded captured GoogleVideo session',()=>{
   assert.throws(()=>sanitizeRequest({action:'download',url,sabr:{...sabr,serverAbrStreamingUrl:'https://googlevideo.com.evil.test/videoplayback?sabr=1'}}));
   assert.throws(()=>sanitizeRequest({action:'download',url,sabr:{...sabr,audioItag:999}}));
 });
+test('batch handoff deduplicates, bounds and validates the complete selection',()=>{
+  const url='https://example.org/file.zip';
+  assert.deepEqual(sanitizeRequest({action:'queue',urls:[url,url]}),{action:'queue',urls:[url]});
+  for(const urls of [[],[url,'file:///bad'],Array(101).fill(url)]) assert.throws(()=>sanitizeRequest({action:'queue',urls}));
+});

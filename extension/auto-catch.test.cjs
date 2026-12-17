@@ -8,7 +8,7 @@ function harness({settings = {}, prepare, cancelFails, fastTimeout, finishFails}
   const events = [], requests = [], data = {...settings};
   let fire, headers;
   const ev = {addListener() {}};
-  const item = {id:5, state:'in_progress', url:'https://example.org/tool.zip?token=abc', referrer:'https://example.org/'};
+  const item = {id:5, state:'in_progress', url:'https://example.org/tool.zip?version=2', referrer:'https://example.org/'};
   const browser = {
     runtime:{id:'extension-id', onMessage:ev, onInstalled:ev, async sendNativeMessage(host, payload) {
       events.push(payload.action);
@@ -75,4 +75,25 @@ test('disabled, finished, paused, extension-originated and web page downloads st
     const h=harness();await h.fire(item);assert.deepEqual(h.events,[]);
   }
   const h=harness({settings:{autoCatch:false}});await h.fire();assert.deepEqual(h.events,[]);
+});
+test('response name, browser filename and MIME detect extensionless downloads after redirects',async()=>{
+  const finalUrl='https://cdn.example.org/get';
+  const h=harness();
+  h.headers({url:finalUrl,method:'GET',statusCode:200,responseHeaders:[{name:'Content-Disposition',value:"attachment; filename*=UTF-8''report%20final.zip"}]});
+  await h.fire({url:'https://example.org/download',finalUrl});
+  assert.equal(h.requests[0].url,finalUrl);
+  assert.equal(h.requests[0].filename,'report final.zip');
+  assert.equal(h.requests[0].referer,undefined);
+  for(const item of [{filename:'C:/Downloads/book.pdf'},{mime:'application/zip'}]){
+    const other=harness();await other.fire({url:finalUrl,...item});assert.ok(other.events.includes('finish'));
+  }
+});
+test('HTML, POST and site exclusions preserve the browser copy',async()=>{
+  for(const item of [{mime:'text/html; charset=utf-8'},{method:'POST'},{url:'https://takeout.google.com/export.zip'}]){
+    const h=harness();
+    if(item.method)h.headers({url:h.item.url,method:item.method,statusCode:200,responseHeaders:[]});
+    await h.fire(item);assert.deepEqual(h.events,[]);
+  }
+  const h=harness({settings:{browserSites:['example.org']}});
+  await h.fire();assert.deepEqual(h.events,[]);
 });

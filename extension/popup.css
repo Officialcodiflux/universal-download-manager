@@ -8,3 +8,10 @@ main{padding:5px 0}
 main p{margin:12px 0}
 strong{font-weight:650}
 footer{border-top:1px solid #d9dfdc;padding-top:12px;color:#5a6861;font-size:11px}
+label{display:flex;align-items:baseline;gap:6px;margin:8px 0;overflow-wrap:anywhere}
+input{accent-color:#166b49}
+#files{max-height:175px;overflow:auto;font-size:12px}
+section{border-top:1px solid #d9dfdc;margin-top:12px}
+button{background:#176645;color:white;border:0;padding:8px 12px;border-radius:5px;width:100%;font:inherit}
+button:disabled{opacity:.55}
+#status{color:#395d4c}

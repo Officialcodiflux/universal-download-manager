@@ -70,6 +70,14 @@ const failure = (message, retryable = false, retryDelay = null, httpStatus = nul
   Object.assign(new Error(message), { retryable, retryDelay, httpStatus });
 const connectionLimitFailure = error => [403, 429, 503].includes(error?.httpStatus);
 
+function rejectLoginPage(d, response) {
+  if (/^(?:text\/html|application\/xhtml\+xml)(?:;|$)/i.test(response.headers['content-type'] || '') &&
+      !/\.x?html?$/i.test(d.filename)) {
+    response.destroy?.();
+    throw failure('Received HTML instead of a file. Check the link or sign in using your browser.');
+  }
+}
+
 export class DownloadEngine extends EventEmitter {
   constructor({ dataDirectory, downloadDirectory, tickMs = 500 }) {
     super();
@@ -261,6 +269,7 @@ export class DownloadEngine extends EventEmitter {
     if (/\.m3u8(?:[?#]|$)/i.test(d.url)) { await this.runHls(d, headers, signal); return; }
     if(d.audioUrl){await this.runPairedTracks(d,headers,signal);return;}
     const info = await probe(d.url, headers, signal);
+    rejectLoginPage(d, info);
     const mime = String(info.headers['content-type'] || '');
     if (/mpegurl/i.test(mime)) { await this.runHls(d, headers, signal); return; }
     if (/dash\+xml/i.test(mime)) throw new Error('DASH streams need a muxing engine, which is not included yet.');
@@ -357,7 +366,8 @@ export class DownloadEngine extends EventEmitter {
           await this.downloadUnranged(d, dir, headers, signal, null, d.url);
         } else if (restartSingleRange) {
           const requestedDelay = Math.max(0, ...transferFailures.map(r => r.reason.retryDelay).filter(Number.isFinite));
-          if (requestedDelay) await delay(requestedDelay, undefined, { signal });
+          // Give the server a chance to release the completed sockets.
+          await delay(Math.max(100, requestedDelay), undefined, { signal });
           signal.throwIfAborted();
           await this.downloadSingleRanged(d, info, dir, headers, signal);
           this.originConnectionLimits.set(origin, 1);
@@ -393,6 +403,7 @@ export class DownloadEngine extends EventEmitter {
       response.destroy();
       throw failure(`Server returned HTTP ${status} when retrying without byte ranges.`);
     }
+    rejectLoginPage(d, response);
     const encoding = response.headers['content-encoding'];
     if (encoding && encoding !== 'identity') {
       response.destroy();
@@ -605,6 +616,7 @@ export class DownloadEngine extends EventEmitter {
         const h = { ...headers };
         if (ranged) { h.Range = `bytes=${start}-${segment.end}`; if (info.validator) h['If-Range'] = info.validator; }
         const response = await request(url, { headers: h, signal });
+        if ([200,206].includes(response.statusCode)) rejectLoginPage(d, response);
         if (allowUnrangedFallback && ranged && response.statusCode === 200) {
           // If-Range can legitimately turn a range request into a full 200 response.
           // Keep this response body and restart as one non-range transfer. Only the
