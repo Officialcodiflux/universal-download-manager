@@ -1,4 +1,5 @@
 import { forHistory, networkBackoff } from './recovery.mjs';
+import { queueName } from './queues.mjs';
 import { EventEmitter } from 'node:events';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -86,7 +87,8 @@ export class DownloadEngine extends EventEmitter {
     this.dataDirectory = dataDirectory;
     this.statePath = path.join(dataDirectory, 'downloads.json');
     this.partsDirectory = path.join(dataDirectory, 'parts');
-    this.settings = { defaultDirectory: downloadDirectory, maxConcurrent: 3, connections: 8, speedLimitKbps: 0, categoryDirectories: withDefaultCategoryFolders({}, downloadDirectory), notifyOnComplete: true, revealOnComplete: false, confirmBrowserDownloads: true, startWithWindows: true };
+    this.queueRates = new Map();
+    this.settings = { queues:[], defaultDirectory: downloadDirectory, maxConcurrent: 3, connections: 8, speedLimitKbps: 0, categoryDirectories: withDefaultCategoryFolders({}, downloadDirectory), notifyOnComplete: true, revealOnComplete: false, confirmBrowserDownloads: true, startWithWindows: true };
     this.downloads = [];
     this.jobs = new Map();
     this.persistChain = Promise.resolve();
@@ -101,7 +103,8 @@ export class DownloadEngine extends EventEmitter {
     try {
       const state = JSON.parse(await fs.readFile(this.statePath, 'utf8'));
       this.updateSettings(state.settings || {}, false);
-      this.downloads = (state.downloads || []).map(d => ({ ...d, handoff:undefined, status: TRANSIENT.has(d.status) ? 'paused' : d.status, speed: 0 }));
+      if (Array.isArray(state.settings?.queues)) this.settings.queues=state.settings.queues;
+      this.downloads = (state.downloads || []).map(d => ({ queue:"Default",priority:0,...d, handoff:undefined, status: TRANSIENT.has(d.status) ? 'paused' : d.status, speed: 0 }));
     } catch (error) { if (error.code !== 'ENOENT') throw new Error(`Could not load download history: ${error.message}`); }
     this.timer = setInterval(() => this.tick(), this.tickMs);
     this.timer.unref();
@@ -153,7 +156,9 @@ export class DownloadEngine extends EventEmitter {
     this.settings = next;
     if (save) return this.persist().then(() => { this.changed(); this.tick(); return this.snapshot(); });
   }
-  async add({ urls, url, audioUrl, outputFormat, youtubeFormat, sabr, filename, scheduledAt, referer, headers, directory, category, description, queueOnly = false, reviewOnly = false, reuseActive = false, handoff, sha256 } = {}) {
+  async add({ urls, url, audioUrl, outputFormat, youtubeFormat, sabr, filename, scheduledAt, referer, headers, directory, category, description, queueOnly = false, reviewOnly = false, reuseActive = false, handoff, sha256, queue="Default", priority=0 } = {}) {
+    queue=queueName(queue);
+    if (![0,1,2].includes(priority)) throw new Error('Choose a valid priority.');
     const source = urls || (url ? [url] : []);
     if (!Array.isArray(source) || !source.length || source.length > 500) throw new Error('Add between 1 and 500 download URLs.');
     const normalized = source.map(validUrl);
@@ -180,7 +185,7 @@ export class DownloadEngine extends EventEmitter {
     const added = normalized.map(u => {
       const name = safeFilename(filename || suggestedName(u));
       const selectedCategory = category || categoryFor(name);
-      return { id: randomUUID(), handoff, sha256:sha256?.toLowerCase(), url: u, audioUrl: audio, outputFormat, youtubeFormat, sabr:sabrSession, filename: name, explicitFilename: Boolean(filename), category: selectedCategory, explicitCategory: Boolean(category), description: description || '',
+      return { id: randomUUID(), queue, priority, handoff, sha256:sha256?.toLowerCase(), url: u, audioUrl: audio, outputFormat, youtubeFormat, sabr:sabrSession, filename: name, explicitFilename: Boolean(filename), category: selectedCategory, explicitCategory: Boolean(category), description: description || '',
         status: queueOnly || reviewOnly ? 'paused' : when && when > Date.now() ? 'scheduled' : 'queued', needsReview: reviewOnly, scheduledAt: when ? new Date(when).toISOString() : null,
         downloaded: 0, total: null, speed: 0, connections: 0, error: null, path: null,
         directory: directory || this.settings.categoryDirectories[selectedCategory] || this.settings.defaultDirectory, createdAt: new Date().toISOString(), segments: [], validator: null,
@@ -210,6 +215,43 @@ export class DownloadEngine extends EventEmitter {
     d.status = queueOnly ? 'paused' : when && when > Date.now() ? 'scheduled' : 'queued';
     await this.persist(); this.changed(); this.tick();
     return [d.id];
+  }
+  async setQueue({name,concurrency,speed,stopAt}) {
+    name = queueName(name);
+    if (!Number.isInteger(concurrency) || concurrency<1 || concurrency>16 ||
+        !Number.isInteger(speed) || speed<0 || speed>1048576)
+      throw new Error('Choose 1–16 simultaneous files and a valid speed in KB/s.');
+    if (stopAt && !(Date.parse(stopAt)>Date.now())) throw new Error('Choose a future stop time.');
+    const rules = this.settings.queues.filter(rule=>rule.name!==name);
+    rules.push({name,concurrency,speed,stopAt:stopAt||null});
+    this.settings.queues = rules;
+    this.queueRates.delete(name);
+    await this.persist(); this.changed(); this.tick();
+  }
+  async bulk({name,action,startAt}={}) {
+    if (!['pause','resume','retry','schedule'].includes(action)) throw new Error('Invalid queue command.');
+    if (action==='schedule' && !(Date.parse(startAt)>Date.now())) throw new Error('Choose a future start time.');
+    const active=[];
+    // Apply idle changes in one pass before aborting workers. Do not serialize
+    // and send a complete history snapshot for every row in a large batch.
+    for (const d of this.downloads) {
+      if ((name && d.queue!==name) || d.handoff || d.needsReview || ['cancelled','complete'].includes(d.status)) continue;
+      if (action==='pause') {
+        if (['error','paused'].includes(d.status)) continue;
+        const job=this.jobs.get(d.id);
+        if (job) { job.controller.abort(); active.push(job.promise); }
+        else d.status='paused';
+        d.networkRetry=0;
+      } else {
+        if (this.jobs.has(d.id) || d.needsAddress || d.restartRequired) continue;
+        if (action==='retry' ? d.status!=='error' : d.status==='error') continue;
+        d.error=null; d.networkRetry=0;
+        d.status=action==='schedule'?'scheduled':'queued';
+        d.scheduledAt=action==='schedule'?startAt:null;
+      }
+    }
+    await Promise.allSettled(active);
+    await this.persist(); this.changed(); this.tick();
   }
   async refreshAddress(id, address) {
     const d = this.downloads.find(item=>item.id===id);
@@ -260,11 +302,23 @@ export class DownloadEngine extends EventEmitter {
   }
   tick() {
     if (this.closing) return;
-    for (const d of this.downloads) {
+    for (const rule of this.settings.queues) {
+      if (rule.stopAt && Date.parse(rule.stopAt)<=Date.now()) {
+        rule.stopAt=null;
+        this.bulk({name:rule.name,action:'pause'}).catch(error=>console.error(error.message));
+      }
+    }
+    const counts=new Map();
+    for (const job of this.jobs.values()) counts.set(job.queue,(counts.get(job.queue)||0)+1);
+    const candidates=this.downloads.filter(d=>d.status==='queued'||d.status==='scheduled').sort((a,b)=>b.priority-a.priority);
+    for (const d of candidates) {
+      const rule=this.settings.queues.find(r=>r.name===d.queue);
+      if(rule && (counts.get(d.queue)||0)>=rule.concurrency) continue;
       if (d.status === 'scheduled' && new Date(d.scheduledAt).getTime() <= Date.now()) d.status = 'queued';
       if (d.status === 'queued' && !this.jobs.has(d.id) && this.jobs.size < this.settings.maxConcurrent) {
         const controller = new AbortController();
-        const job = { controller, promise: null };
+        const job = { controller, promise: null,queue:d.queue };
+        counts.set(d.queue,(counts.get(d.queue)||0)+1);
         this.jobs.set(d.id, job);
         job.promise = this.run(d, controller.signal).catch(error => {
           d.status = controller.signal.aborted ? 'paused' : 'error';
@@ -285,10 +339,15 @@ export class DownloadEngine extends EventEmitter {
       }
     }
   }
-  async throttle(bytes, signal) {
-    if (!this.settings.speedLimitKbps) return;
-    const wait = Math.max(0, this.rateNext - Date.now());
-    this.rateNext = Math.max(Date.now(), this.rateNext) + bytes * 1000 / (this.settings.speedLimitKbps * 1024);
+  async throttle(bytes, signal, d) {
+    const speed=this.settings.queues.find(r=>r.name===d?.queue)?.speed;
+    const global=this.settings.speedLimitKbps;
+    if (!speed && !global) return;
+    const now=Date.now();
+    const when=Math.max(now,global?this.rateNext:0,speed?this.queueRates.get(d.queue)||0:0);
+    if (speed) this.queueRates.set(d.queue,when+bytes*1000/(speed*1024));
+    if (global) this.rateNext=when+bytes*1000/(global*1024);
+    const wait=when-now;
     if (wait) await delay(wait, undefined, { signal });
   }
   async run(d, signal) {
@@ -513,7 +572,7 @@ export class DownloadEngine extends EventEmitter {
       for await (const chunk of response) {
         signal.throwIfAborted();
         if (expected !== null && received + chunk.length > expected) throw failure('Server sent more bytes than advertised.');
-        await this.throttle(chunk.length, signal);
+        await this.throttle(chunk.length, signal,d);
         await out.writeFile(chunk);
         received += chunk.length;
         segment.downloaded = received;
@@ -613,7 +672,7 @@ export class DownloadEngine extends EventEmitter {
             response = await request(segment.url, { headers: scopedHeaders(headers, plan.source, segment.url), signal: groupSignal });
             if (response.statusCode !== 200) throw new Error(`HLS segment returned HTTP ${response.statusCode}.`);
             const expected = Number(response.headers['content-length']);
-            for await (const chunk of response) { groupSignal.throwIfAborted(); await this.throttle(chunk.length, groupSignal); await out.writeFile(chunk); segment.downloaded += chunk.length; d.downloaded += chunk.length; }
+            for await (const chunk of response) { groupSignal.throwIfAborted(); await this.throttle(chunk.length, groupSignal,d); await out.writeFile(chunk); segment.downloaded += chunk.length; d.downloaded += chunk.length; }
             if (Number.isFinite(expected) && expected !== segment.downloaded) throw new Error('Incomplete HLS segment.');
             await out.sync(); await out.close();
             await fs.rename(temp, path.join(dir, `${i}.part`)); segment.done = true;
@@ -730,7 +789,7 @@ export class DownloadEngine extends EventEmitter {
           for await (const chunk of response) {
             signal.throwIfAborted();
             if (expected !== null && segment.downloaded + chunk.length > expected) throw new Error('Server sent more bytes than requested.');
-            await this.throttle(chunk.length, signal);
+            await this.throttle(chunk.length, signal,d);
             await out.writeFile(chunk); segment.downloaded += chunk.length; d.downloaded += chunk.length;
           }
           await out.sync();

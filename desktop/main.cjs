@@ -27,6 +27,7 @@ if (process.argv.includes('--native-host')) {
       } else if (!argv.includes('--browser-download') && !argv.includes('--background')) { window?.show(); window?.restore(); window?.focus(); }
     });
     app.whenReady().then(async () => {
+      const { importLinks,queueReport } = await import('../core/queues.mjs');
       const { temporary:isTemporary } = await import('../core/recovery.mjs');
       const { DownloadEngine } = await import('../core/engine.mjs');
       const { startBridge } = await import('../core/bridge.mjs');
@@ -150,7 +151,7 @@ if (process.argv.includes('--native-host')) {
       const openAddWindow = async ({ paste = false, scheduled = '' } = {}) => {
         if (schedulerWindow && !schedulerWindow.isDestroyed()) schedulerWindow.close();
         if (addWindow && !addWindow.isDestroyed()) { showProgress(addWindow); return; }
-        addWindow = new BrowserWindow({show:false,width:565,height:475,minWidth:520,minHeight:390,title:'Download File Info',icon:appIconPath,backgroundColor:'#f0f0f0',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+        addWindow = new BrowserWindow({show:false,width:565,height:530,minWidth:520,minHeight:390,title:'Download File Info',icon:appIconPath,backgroundColor:'#f0f0f0',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
         addWindow.setMenu(null);
         addWindow.webContents.setWindowOpenHandler(()=>({action:'deny'}));
         addWindow.webContents.on('will-navigate',event=>event.preventDefault());
@@ -160,7 +161,7 @@ if (process.argv.includes('--native-host')) {
       };
       const openSchedulerWindow = async () => {
         if (schedulerWindow && !schedulerWindow.isDestroyed()) { showProgress(schedulerWindow); return; }
-        schedulerWindow = new BrowserWindow({show:false,width:550,height:430,minWidth:500,minHeight:360,title:'Scheduler',icon:appIconPath,backgroundColor:'#f0f0f0',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+        schedulerWindow = new BrowserWindow({show:false,width:590,height:620,minWidth:500,minHeight:360,title:'Scheduler',icon:appIconPath,backgroundColor:'#f0f0f0',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
         schedulerWindow.setMenu(null);
         schedulerWindow.webContents.setWindowOpenHandler(()=>({action:'deny'}));
         schedulerWindow.webContents.on('will-navigate',event=>event.preventDefault());
@@ -225,6 +226,8 @@ if (process.argv.includes('--native-host')) {
           }
           showProgress(progress);
         },
+        bulk: options => engine.bulk(options),
+        setQueue: options => engine.setQueue(options),
         refreshAddress: ({id,url}) => engine.refreshAddress(id,url),
         online: () => engine.online(),
         add: data => engine.add(data),
@@ -299,20 +302,30 @@ if (process.argv.includes('--native-host')) {
       const dismissBrowserIntegration = () => { if (integrationWindow && !integrationWindow.isDestroyed()) integrationWindow.close(); };
       Menu.setApplicationMenu(Menu.buildFromTemplate([
         { label: 'Tasks', submenu: [ { label: 'Add new download…', accelerator: 'CmdOrCtrl+N', click: command('add') }, { label: 'Add batch download…', click: command('add') }, { label: 'Add batch download from clipboard', click: command('paste') }, { type: 'separator' },
+          { label: 'Save queue report…', click: async () => {
+            const result=await dialog.showSaveDialog(window,{defaultPath:'UDM-report.json',filters:[{name:'JSON',extensions:['json']}]});
+            if(result.canceled) return;
+            try {
+              const report=await queueReport(engine.downloads);
+              await require('node:fs/promises').writeFile(result.filePath,JSON.stringify(report,null,2),'utf8');
+            } catch(e) {dialog.showErrorBox('Could not save report',e.message);}
+          } },
           { label: 'Export', submenu: [{ label: 'To text file…', click: async () => {
             const result = await dialog.showSaveDialog(window, { defaultPath: 'downloads.txt', filters: [{ name: 'URL list', extensions: ['txt'] }] });
             if (result.canceled) return;
             try { await require('node:fs/promises').writeFile(result.filePath, engine.downloads.filter(d=>!d.handoff && !isTemporary(d.url)).map(d => d.url).filter(Boolean).join('\r\n'), 'utf8'); } catch (e) { dialog.showErrorBox('Could not export downloads', e.message); }
           } }] },
-          { label: 'Import', submenu: [{ label: 'From text file…', click: async () => {
-            const result = await dialog.showOpenDialog(window, { filters: [{ name: 'URL list', extensions: ['txt'] }], properties: ['openFile'] });
+          { label: 'Import', submenu: [{ label: 'From TXT or CSV…', click: async () => {
+            const result = await dialog.showOpenDialog(window, { filters: [{ name: 'URL list', extensions: ['txt','csv'] }], properties: ['openFile'] });
             if (result.canceled) return;
             try {
               const fs = require('node:fs/promises');
               if ((await fs.stat(result.filePaths[0])).size > 2 * 1024 * 1024) throw new Error('URL list must be smaller than 2 MiB.');
-              const urls = (await fs.readFile(result.filePaths[0], 'utf8')).split(/\r?\n/).map(u => u.trim()).filter(Boolean);
-              await engine.add({ urls, queueOnly: true });
-              await dialog.showMessageBox(window, { message: `Imported ${urls.length} downloads.`, detail: 'The imported downloads are paused. Select Start Queue to begin.' });
+              const file=result.filePaths[0];
+              const {urls,duplicates}=importLinks(await fs.readFile(file,'utf8'),/\.csv$/i.test(file),
+                engine.downloads.filter(d=>d.status!=='cancelled').map(d=>d.url));
+              if (urls.length) await engine.add({ urls, queueOnly: true,queue:path.basename(file,path.extname(file)).slice(0,48) || 'Default' });
+              await dialog.showMessageBox(window, { message: `Imported ${urls.length} downloads.`, detail: duplicates+' duplicates skipped. Files are paused. Open Scheduler to select the queue.' });
             } catch (e) { dialog.showErrorBox('Could not import downloads', e.message); }
           } }] },
           { type: 'separator' }, { label: 'Exit', click: () => app.quit() } ] },

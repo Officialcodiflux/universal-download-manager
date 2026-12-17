@@ -159,3 +159,9 @@ body.add-window,body.scheduler-window{background:#f0f0f0}
 .notification{border-radius:8px;box-shadow:0 4px 12px #0003}
 
 .queue-mark::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#2a6fd0;margin-left:6px}
+#queue-editor label{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:6px 0}
+#queue-editor input,#queue-editor select{width:195px;min-height:24px}
+#queue-feedback,#queue-summary{margin:5px 0;color:#225a82}
+#queue-line[hidden],#checksum-line[hidden]{display:none}
+#refresh-dialog{width:min(440px,94vw)}
+#fresh-url{width:100%;margin-top:8px}
