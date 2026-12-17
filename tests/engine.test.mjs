@@ -1248,3 +1248,43 @@ test('offline retries release slots, reconnect resumes only eligible jobs',async
   assert.equal(f.engine.downloads.find(d=>d.id===paused).status,'paused');
   assert.equal(count,2);
 });
+
+test('corrupt payload fails trusted SHA-256 and leaves no published file',async t=>{
+  const f=await fixture(t);
+  const trusted=digest(f.data);
+  f.data[200]^=1;
+  await f.engine.add({url:f.url+'/file.bin',sha256:trusted});
+  const d=f.engine.downloads[0];
+  await until(()=>['error','complete'].includes(d.status));
+  assert.equal(d.status,'error');
+  assert.match(d.error,/SHA-256/);
+  assert.equal(d.path,null);
+  assert.deepEqual(await fs.readdir(d.directory),[]);
+});
+
+test('worker pool resumes a large file with a changed connection budget',async t=>{
+  const f=await fixture(t,{slow:true});
+  f.data=Buffer.concat([f.data,f.data,f.data]);
+  const server=http.createServer((req,res)=>{
+    const [,a,b]=/^bytes=(\d+)-(\d+)$/.exec(req.headers.range || '')?.map(Number)||[0,0,f.data.length-1];
+    res.setHeader('etag','"large"');res.setHeader('accept-ranges','bytes');res.setHeader('content-length',b-a+1);
+    if(req.method==='HEAD')return res.end();
+    res.writeHead(206,{'content-range':'bytes '+a+'-'+b+'/'+f.data.length});
+    res.write(f.data.subarray(a,Math.min(a+32768,b+1)));
+    setTimeout(()=>res.end(f.data.subarray(a+32768,b+1)),35);
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  await f.engine.updateSettings({connections:3});
+  const [id]=await f.engine.add({url:'http://127.0.0.1:'+server.address().port+'/big.zip',sha256:digest(f.data)});
+  const d=f.engine.downloads[0];
+  await until(()=>d.downloaded>10000);
+  await f.engine.action(id,'pause');
+  assert.ok(d.segments.length>3);
+  await f.engine.updateSettings({connections:2});
+  await f.engine.action(id,'resume');
+  await until(()=>['error','complete'].includes(d.status));
+  assert.equal(d.connections,2);
+  assert.equal(d.status,'complete',d.error);
+  assert.equal(digest(await fs.readFile(d.path)),digest(f.data));
+});

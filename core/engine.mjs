@@ -2,7 +2,8 @@ import { forHistory, networkBackoff } from './recovery.mjs';
 import { EventEmitter } from 'node:events';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { checkSpace, rangePlan, runPool } from './ranges.mjs';
+import { randomUUID, createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { validUrl, cleanHeaders, request, probe, transientStatus, retryAfter } from './http.mjs';
 import { resolveHls, scopedHeaders } from './hls.mjs';
@@ -152,10 +153,12 @@ export class DownloadEngine extends EventEmitter {
     this.settings = next;
     if (save) return this.persist().then(() => { this.changed(); this.tick(); return this.snapshot(); });
   }
-  async add({ urls, url, audioUrl, outputFormat, youtubeFormat, sabr, filename, scheduledAt, referer, headers, directory, category, description, queueOnly = false, reviewOnly = false, reuseActive = false, handoff } = {}) {
+  async add({ urls, url, audioUrl, outputFormat, youtubeFormat, sabr, filename, scheduledAt, referer, headers, directory, category, description, queueOnly = false, reviewOnly = false, reuseActive = false, handoff, sha256 } = {}) {
     const source = urls || (url ? [url] : []);
     if (!Array.isArray(source) || !source.length || source.length > 500) throw new Error('Add between 1 and 500 download URLs.');
     const normalized = source.map(validUrl);
+    if (sha256 && (normalized.length!==1 || typeof sha256!=='string' || !/^[a-f0-9]{64}$/i.test(sha256)))
+      throw new Error('Provide a 64-digit SHA-256 for one file.');
     if(youtubeFormat!==undefined&&(!/^(?:audio:)?[\w-]+(?:\+[\w-]+)?$/.test(youtubeFormat)||youtubeFormat.length>80||normalized.some(u=>!youtubeUrl(u))))throw new Error('Invalid YouTube format.');
     if(outputFormat!==undefined&&!['mp4','mp3'].includes(outputFormat))throw new Error('Invalid output format.');
     const sabrSession=sabr===undefined?undefined:normalizeSabrSession(sabr);
@@ -177,7 +180,7 @@ export class DownloadEngine extends EventEmitter {
     const added = normalized.map(u => {
       const name = safeFilename(filename || suggestedName(u));
       const selectedCategory = category || categoryFor(name);
-      return { id: randomUUID(), handoff, url: u, audioUrl: audio, outputFormat, youtubeFormat, sabr:sabrSession, filename: name, explicitFilename: Boolean(filename), category: selectedCategory, explicitCategory: Boolean(category), description: description || '',
+      return { id: randomUUID(), handoff, sha256:sha256?.toLowerCase(), url: u, audioUrl: audio, outputFormat, youtubeFormat, sabr:sabrSession, filename: name, explicitFilename: Boolean(filename), category: selectedCategory, explicitCategory: Boolean(category), description: description || '',
         status: queueOnly || reviewOnly ? 'paused' : when && when > Date.now() ? 'scheduled' : 'queued', needsReview: reviewOnly, scheduledAt: when ? new Date(when).toISOString() : null,
         downloaded: 0, total: null, speed: 0, connections: 0, error: null, path: null,
         directory: directory || this.settings.categoryDirectories[selectedCategory] || this.settings.defaultDirectory, createdAt: new Date().toISOString(), segments: [], validator: null,
@@ -335,7 +338,8 @@ export class DownloadEngine extends EventEmitter {
     const connectionLimit = Math.min(this.settings.connections, this.originConnectionLimits.get(origin) || this.settings.connections);
     const count = info.ranges && info.total > 1024 * 1024 ? Math.min(connectionLimit, Math.ceil(info.total / (512 * 1024))) : 1;
     if (!d.segments.length) {
-      d.segments = Array.from({ length: count }, (_, i) => ({ start: info.total === null ? 0 : Math.floor(info.total * i / count),
+      d.pooled = count>1 && info.total>=8*1024*1024 && Boolean(info.validator);
+      d.segments = d.pooled ? rangePlan(info.total,count) : Array.from({ length: count }, (_, i) => ({ start: info.total === null ? 0 : Math.floor(info.total * i / count),
         end: info.total === null ? null : Math.floor(info.total * (i + 1) / count) - 1, downloaded: 0 }));
     }
     for (let i = 0; i < d.segments.length; i++) {
@@ -347,12 +351,34 @@ export class DownloadEngine extends EventEmitter {
     }
     d.downloaded = d.segments.reduce((n, s) => n + s.downloaded, 0);
     const resuming = d.downloaded > 0;
-    d.connections = d.segments.length; d.status = 'downloading'; await this.persist(); this.changed();
+    await checkSpace(dir,d.directory,Math.max(0,d.total-d.downloaded),d.total);
+    d.connections = d.pooled ? Math.min(connectionLimit,d.segments.length) : d.segments.length; d.status = 'downloading'; await this.persist(); this.changed();
     let lastBytes = d.downloaded, lastAt = Date.now();
     const progress = setInterval(() => {
       const now = Date.now(); d.speed = (d.downloaded - lastBytes) * 1000 / (now - lastAt);
       lastBytes = d.downloaded; lastAt = now; this.changed();
     }, this.tickMs);
+    if (d.pooled) {
+      try {
+        await runPool(d.segments,d.connections,signal,async (i,workerSignal)=>{
+          const result=await this.transfer(d,info,d.segments[i],path.join(dir,i+'.part'),headers,workerSignal,undefined,true);
+          if (result?.fallbackResponse || result?.retryWithoutRange) {
+            result.fallbackResponse?.destroy();
+            throw Object.assign(failure('Server stopped supporting ranges.'),{unranged:true});
+          }
+        },limit=>{d.connections=limit;this.originConnectionLimits.set(origin,limit);});
+      } catch (error) {
+        if (!error.unranged) throw error;
+        if (resuming) {
+          d.restartRequired=true;
+          d.notice='Server no longer supports resume. Partial data kept.';
+          throw failure(d.notice);
+        }
+        d.pooled=false;
+        await this.downloadUnranged(d,dir,headers,signal,null,d.url);
+      } finally { clearInterval(progress); }
+      return this.assemble(d,dir,signal);
+    }
     const workerControllers = d.segments.map(() => new AbortController());
     const successfulRanges = new Set();
     const nonzeroRangeRejections = new Set();
@@ -522,13 +548,22 @@ export class DownloadEngine extends EventEmitter {
       try { out = await fs.open(destination, 'wx'); break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
     }
     if (!out) throw new Error('Could not choose a free output filename.');
+    const hash = d.sha256 ? createHash('sha256') : null;
+    let written=0;
     let complete = false;
     try {
       for (const file of files) {
         const input = await fs.open(file, 'r');
         try {
-          for await (const chunk of input.createReadStream()) { signal.throwIfAborted(); await out.writeFile(chunk); }
+          for await (const chunk of input.createReadStream()) { signal.throwIfAborted(); await out.writeFile(chunk); hash?.update(chunk); written+=chunk.length; }
         } finally { await input.close(); }
+      }
+      if (!converted && !d.kind && Number.isSafeInteger(d.total) && d.total!==written)
+        throw failure('Final file length does not match.');
+      if (hash && hash.digest('hex')!==d.sha256) {
+        d.restartRequired=true;
+        d.notice='SHA-256 mismatch. Check the expected digest before restarting.';
+        throw failure(d.notice);
       }
       await out.sync(); complete = true;
     } finally { await out.close(); if (!complete) await fs.unlink(destination); }
