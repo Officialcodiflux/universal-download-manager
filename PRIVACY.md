@@ -8,22 +8,19 @@ download-proxy service.
 
 ## Data the browser extension handles
 
-To show download choices and complete downloads selected by the user, the
-extension processes the current page address and title, media addresses and
-metadata, and a small set of request headers needed by
-some sites (`Referer`, `Origin`, `User-Agent`, cookies, or authorization headers).
-For YouTube playback it may also process bounded player and streaming-session
-metadata. This is browsing activity and may include authentication information.
+The extension uses page addresses, media metadata, response types and file names
+to show choices and identify downloads. It does not read outgoing cookies,
+authorization headers or raw request bodies. Selected media addresses and
+player metadata can still contain temporary access links. Some media requiring
+browser authentication will work only in the browser.
 
-Media candidates and request context are kept temporarily in browser memory or
-session storage and are removed when the tab navigates or closes or the browser
-session ends. The extension stores only the latest local error message across
-browser sessions.
+For a selected download or an eligible automatic transfer, the extension sends
+the download URL, optional file name, same-origin referrer without a query and
+selected media metadata to UDM through native messaging. Media candidates
+are kept temporarily in browser session storage. Local preferences and
+the latest error message can persist across sessions.
 
-When the user explicitly selects a download, the extension sends only the
-selected media information and the request context needed for that transfer to
-the UDM desktop application through the browser's native
-messaging system. The desktop application connects directly to the website that
+The desktop application connects directly to the website that
 hosts the selected file. Selected download history and settings remain on the
 user's computer until the user removes them or uninstalls and deletes the app's
 data.

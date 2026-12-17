@@ -7,8 +7,31 @@ import {youtubeFormats} from './youtube.mjs';
 
 const { version } = createRequire(import.meta.url)('../package.json');
 
-export async function startBridge(engine, { dataDirectory, port = 17843, onDownload } = {}) {
+export async function startBridge(engine, { dataDirectory, port = 17843, onDownload, onHandoff } = {}) {
   const token = randomBytes(32).toString('hex');
+  // A ticket can release only the job it reserved. A lost finish leaves a
+  // recoverable review item, never an automatically running duplicate.
+  const tickets = new Map();
+  async function settle(key, action) {
+    const entry = tickets.get(key);
+    if (!entry) throw new Error('Unknown or expired handoff.');
+    tickets.delete(key);
+    clearTimeout(entry.timer);
+    const d = engine.downloads.find(item=>item.id===entry.id);
+    if (!d) throw new Error('Download no longer exists.');
+    if (d.handoff === key) {
+      delete d.handoff;
+      if (action === 'discard') return engine.action(d.id,'remove');
+      if (action === 'finish' && !engine.settings.confirmBrowserDownloads) {
+        await engine.reviewDownload({id:d.id});
+      } else {
+        await engine.persist();
+        engine.changed();
+      }
+    }
+    if (action === 'finish') await onHandoff?.(d.id);
+    return d.id;
+  }
   const server = http.createServer(async (req, res) => {
     const answer = (status, data) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(data)); };
     // Browser pages cannot submit requests: no CORS and explicit origin rejection.
@@ -17,7 +40,7 @@ export async function startBridge(engine, { dataDirectory, port = 17843, onDownl
     const expected = Buffer.from(`Bearer ${token}`);
     if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) return answer(401, { error: 'Unauthorized.' });
     if (req.method === 'GET' && req.url === '/health') return answer(200, { ok: true, version });
-    if (req.method !== 'POST' || !['/downloads','/formats'].includes(req.url)) return answer(404, { error: 'Not found.' });
+    if (req.method !== 'POST' || !['/downloads','/formats','/handoff/prepare','/handoff/finish','/handoff/discard'].includes(req.url)) return answer(404, { error: 'Not found.' });
     if (!String(req.headers['content-type']).startsWith('application/json')) return answer(415, { error: 'JSON required.' });
     let size = 0;
     try {
@@ -31,6 +54,20 @@ export async function startBridge(engine, { dataDirectory, port = 17843, onDownl
       if(req.url==='/formats')return answer(200,{ok:true,items:await youtubeFormats(body.url)});
       // Browser callers cannot select filesystem destinations or arbitrary app actions.
       const payload = { url: body.url, youtubeFormat:body.youtubeFormat, sabr:body.sabr, startNow: body.startNow === true, audioUrl: body.audioUrl, outputFormat:body.outputFormat, urls: body.urls, filename: body.filename, referer: body.referer, headers: body.headers };
+      if (req.url === '/handoff/prepare') {
+        if (tickets.size >= 64 || typeof body.url !== 'string' || body.urls) throw new Error('Invalid or busy handoff.');
+        const key = randomBytes(32).toString('hex');
+        const [id] = await engine.add({url:body.url, referer:body.referer, filename:body.filename,
+          reviewOnly:true, reuseActive:true, handoff:key});
+        const timer = setTimeout(()=>settle(key,'recover').catch(()=>{}),60000);
+        timer.unref();
+        tickets.set(key,{id,timer});
+        return answer(201,{ok:true,id:key});
+      }
+      if (req.url.startsWith('/handoff/')) {
+        const id = await settle(body.id,req.url.split('/').pop());
+        return answer(200,{ok:true,id});
+      }
       const ids = await (onDownload ? onDownload(payload) : engine.add(payload));
       answer(201, { ok: true, ids });
     } catch (error) { if (!res.headersSent) answer([429,422].includes(error.statusCode)?error.statusCode:400, { error: error.message }); }
@@ -45,6 +82,8 @@ export async function startBridge(engine, { dataDirectory, port = 17843, onDownl
   catch (error) { server.close(); throw error; }
   return { port: actualPort, async close() {
     await new Promise(resolve => { server.close(resolve); server.closeIdleConnections(); });
+    for (const entry of tickets.values()) clearTimeout(entry.timer);
+    tickets.clear();
     try { const saved = JSON.parse(await fs.readFile(configPath, 'utf8')); if (saved.token === token) await fs.unlink(configPath); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   } };
 }

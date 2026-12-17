@@ -1162,3 +1162,32 @@ test('paired tracks mux real media from a range-only server', async t => {
   // The muxed output must decode: an empty video part used to fail this step.
   await execFileAsync(ffmpegPath, ['-nostdin', '-v', 'error', '-i', d.path, '-f', 'null', '-']);
 });
+
+test('native handoff reserves before starting and a ticket cannot release another download', async t => {
+  const f = await fixture(t);
+  const {sanitizeRequest, submitDownload, readBridge} = await import('../integration/native-host.cjs');
+  const dataDirectory = path.join(f.root,'state');
+  const bridge = await startBridge(f.engine,{dataDirectory,port:0});
+  t.after(()=>bridge.close());
+  const send = payload => submitDownload(sanitizeRequest(payload),readBridge(path.join(dataDirectory,'bridge.json')));
+  const prepare = () => send({action:'prepare',url:f.url+'/file.bin'});
+  const first = await prepare();
+  assert.equal(f.engine.snapshot().downloads.length,0);
+  assert.equal(f.engine.jobs.size,0);
+  await assert.rejects(prepare(),/pending/);
+  await send({action:'discard',id:first.id});
+  assert.equal(f.engine.downloads.length,0);
+  await assert.rejects(send({action:'finish',id:first.id}),/expired/);
+  const second = await prepare();
+  const done = await send({action:'finish',id:second.id});
+  assert.equal(f.engine.snapshot().downloads[0].needsReview,true);
+  const existing = await prepare();
+  await send({action:'discard',id:existing.id});
+  assert.equal(f.engine.downloads[0].id,done.id);
+  await f.engine.action(done.id,'cancel');
+  f.engine.settings.confirmBrowserDownloads = false;
+  const third = await prepare();
+  await send({action:'finish',id:third.id});
+  await until(()=>f.engine.downloads.at(-1).status==='complete');
+  assert.deepEqual(await fs.readFile(f.engine.downloads.at(-1).path),f.data);
+});

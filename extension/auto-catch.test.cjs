@@ -1,56 +1,78 @@
-const test=require('node:test');
-const assert=require('node:assert/strict');
-const vm=require('node:vm');
-const fs=require('node:fs');
-const path=require('node:path');
-function harness({nativeOk=true,autoCatch}={}) {
-  const native=[],cancelled=[],erased=[],restarted=[],data={};
-  if(autoCatch!==undefined)data.autoCatch=autoCatch;
-  let onCreated;
-  const ev={addListener(){},removeListener(){}};
-  const browser={
-    runtime:{id:'extension-id',onMessage:ev,onInstalled:ev,async sendNativeMessage(host,payload){native.push(structuredClone(payload));if(!nativeOk)throw new Error('Specified native messaging host not found.');return {ok:true};}},
-    storage:{session:{async get(){return {};},async set(){}},local:{async get(key){return {[key]:data[key]};},async set(value){Object.assign(data,structuredClone(value));}}},
-    webRequest:{onHeadersReceived:ev,onBeforeRequest:ev,onBeforeSendHeaders:ev},
-    tabs:{onRemoved:ev,onUpdated:ev,async sendMessage(){return {ok:true};}},
-    contextMenus:{onClicked:ev,create(){},async removeAll(){}},
-    action:{async setBadgeText(){}},
-    downloads:{onCreated:{addListener(fn){onCreated=fn;}},async cancel(id){cancelled.push(id);},async erase(query){erased.push(query);},async download(options){restarted.push(options.url);return 1;}}
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+
+function harness({settings = {}, prepare, cancelFails, fastTimeout, finishFails} = {}) {
+  const events = [], requests = [], data = {...settings};
+  let fire, headers;
+  const ev = {addListener() {}};
+  const item = {id:5, state:'in_progress', url:'https://example.org/tool.zip?token=abc', referrer:'https://example.org/'};
+  const browser = {
+    runtime:{id:'extension-id', onMessage:ev, onInstalled:ev, async sendNativeMessage(host, payload) {
+      events.push(payload.action);
+      requests.push(structuredClone(payload));
+      if (payload.action === 'prepare' && prepare) return prepare(item);
+      if (payload.action === 'finish' && finishFails) throw Error('Lost acknowledgement');
+      return {ok:true, id:'ticket'};
+    }},
+    storage:{session:{}, local:{async get(key){return {[key]:data[key]};}, async set(value){Object.assign(data,value);}}},
+    webRequest:{onHeadersReceived:{addListener(fn){headers=fn;}},onBeforeRequest:ev,onBeforeSendHeaders:ev},
+    tabs:{onRemoved:ev,onUpdated:ev}, contextMenus:{onClicked:ev},
+    downloads:{
+      onCreated:{addListener(fn){fire=fn;}},
+      async search(){return [{...item}];},
+      async pause(){events.push('pause');item.paused=true;},
+      async resume(){events.push('resume');item.paused=false;},
+      async cancel(){events.push('cancel');if(cancelFails)throw Error('cancel failed');item.state='interrupted';},
+      async erase(){events.push('erase');},
+      async download(){events.push('unexpected restart');}
+    }
   };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'background.js'),'utf8'),{browser,URL,URLSearchParams,Uint8Array,btoa:value=>Buffer.from(value,'binary').toString('base64'),youtubeMedia:require('./youtube-media.js')});
-  return {native,cancelled,erased,restarted,data,fire:item=>onCreated(item)};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'background.js'),'utf8'),{
+    browser, URL, URLSearchParams, clearTimeout, setTimeout:fastTimeout ? fn=>setTimeout(fn,5) : setTimeout
+  });
+  return {fire:overrides=>fire(Object.assign(item, overrides)),events,requests,data,item,headers};
 }
-test('an installer from the browser is handed to UDM and removed from browser downloads',async()=>{
+
+test('a durable reservation precedes cancellation, then desktop takes ownership once', async()=>{
   const h=harness();
-  await h.fire({id:5,url:'https://github.com/Officialcodiflux/universal-download-manager/releases/download/v1.0.2/UDM-Setup.exe',referrer:'https://github.com/Officialcodiflux/universal-download-manager/releases'});
-  assert.equal(h.native.length,1);
-  assert.equal(h.native[0].url,'https://github.com/Officialcodiflux/universal-download-manager/releases/download/v1.0.2/UDM-Setup.exe');
-  assert.equal(h.native[0].referer,'https://github.com/Officialcodiflux/universal-download-manager/releases');
-  assert.deepEqual(h.cancelled,[5]);
-  assert.deepEqual(h.erased.map(query=>query.id),[5]);
+  await Promise.all([h.fire(),h.fire()]);
+  assert.deepEqual(h.events,['pause','prepare','cancel','finish','erase']);
+  assert.equal(h.requests[0].url,h.item.url);
+  assert.equal(h.requests[0].referer,h.item.referrer);
+  assert.equal(h.requests[1].id,'ticket');
 });
-test('archives with query strings are caught too',async()=>{
-  const h=harness();
-  await h.fire({id:8,url:'https://example.com/files/pack.zip?token=abc'});
-  assert.equal(h.native[0].url,'https://example.com/files/pack.zip?token=abc');
-  assert.deepEqual(h.cancelled,[8]);
+test('native failure resumes the original browser item without restarting',async()=>{
+  const h=harness({prepare:async()=>{throw Error('offline');}});
+  await h.fire();
+  assert.deepEqual(h.events,['pause','prepare','resume']);
 });
-test('web pages stay in the browser',async()=>{
-  const h=harness();
-  await h.fire({id:6,url:'https://example.com/report.html'});
-  assert.equal(h.native.length,0);
-  assert.deepEqual(h.cancelled,[]);
+test('late reservation after a timeout is discarded, never started',async()=>{
+  const h=harness({fastTimeout:true, prepare:()=>new Promise(resolve=>setTimeout(()=>resolve({ok:true,id:'ticket'}),30))});
+  await h.fire();
+  assert.deepEqual(h.events,['pause','prepare','resume']);
+  await new Promise(resolve=>setTimeout(resolve,50));
+  assert.equal(h.events.at(-1),'discard');
 });
-test('turning auto-catch off leaves every download in the browser',async()=>{
-  const h=harness({autoCatch:false});
-  await h.fire({id:7,url:'https://example.com/setup.exe'});
-  assert.equal(h.native.length,0);
-  assert.deepEqual(h.cancelled,[]);
+test('user cancellation during prepare is final',async()=>{
+  const h=harness({prepare:async item=>{item.state='interrupted';return {ok:true,id:'ticket'};}});
+  await h.fire();
+  assert.deepEqual(h.events,['pause','prepare','discard']);
 });
-test('when UDM is not running the browser keeps the download',async()=>{
-  const h=harness({nativeOk:false});
-  await h.fire({id:9,url:'https://example.com/setup.exe'});
-  assert.deepEqual(h.cancelled,[9]);
-  assert.deepEqual(h.restarted,['https://example.com/setup.exe']);
-  assert.match(h.data.lastError,/native messaging host/);
+test('failed browser cancel drops the reservation and keeps browser ownership',async()=>{
+  const h=harness({cancelFails:true});
+  await h.fire();
+  assert.deepEqual(h.events,['pause','prepare','cancel','discard','resume']);
+});
+test('lost finish reply never starts a second copy or erases the original record',async()=>{
+  const h=harness({finishFails:true});await h.fire();
+  assert.deepEqual(h.events,['pause','prepare','cancel','finish']);
+});
+test('disabled, finished, paused, extension-originated and web page downloads stay untouched',async()=>{
+  for (const item of [{url:'https://example.com/page.html'},{state:'complete'},{paused:true},{byExtensionId:'extension-id'}]){
+    const h=harness();await h.fire(item);assert.deepEqual(h.events,[]);
+  }
+  const h=harness({settings:{autoCatch:false}});await h.fire();assert.deepEqual(h.events,[]);
 });

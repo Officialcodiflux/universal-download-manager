@@ -67,9 +67,9 @@ test('desktop handoff authenticates, sends fields, and requires acceptance',asyn
   } finally { server.close(); }
 });
 
-test('captured request context allows only bounded safe headers and audio URLs',()=>{
+test('legacy request headers are ignored and audio URLs are validated',()=>{
   const value=sanitizeRequest({action:'download',url:'https://example.com/video.m3u8',audioUrl:'https://example.com/audio.m3u8',requestHeaders:{cookie:'session=test','user-agent':'Browser','authorization':'Bearer test',host:'evil.test',origin:'bad\r\nInjected: true'}});
-  assert.deepEqual(value.headers,{cookie:'session=test',authorization:'Bearer test','user-agent':'Browser'});
+  assert.equal(value.headers,undefined);
   assert.equal(value.audioUrl,'https://example.com/audio.m3u8');
   assert.throws(()=>sanitizeRequest({action:'download',url:'https://example.com/a',audioUrl:'file:///secret'}));
 });
@@ -79,7 +79,7 @@ test('SABR handoff accepts only a bounded captured GoogleVideo session',()=>{
     {itag:137,mimeType:'video/mp4; codecs="avc1"',height:1080,qualityLabel:'1080p',bitrate:3000000,lastModified:'1',approxDurationMs:'10000'},
     {itag:140,mimeType:'audio/mp4; codecs="mp4a.40.2"',audioQuality:'AUDIO_QUALITY_MEDIUM',bitrate:128000,lastModified:'1',approxDurationMs:'10000'}
   ]};
-  const value=sanitizeRequest({action:'download',url,sabr,outputFormat:'mp4'});assert.equal(value.sabr.videoItag,137);assert.equal(value.sabr.requestBody,'AQID');
+  const value=sanitizeRequest({action:'download',url,sabr,outputFormat:'mp4'});assert.equal(value.sabr.videoItag,137);assert.equal(value.sabr.requestBody,undefined);
   const mixed={...sabr,formats:[...sabr.formats,{itag:248,mimeType:'video/webm; codecs="vp9"',bitrate:2000000,xtags:'lang=en:acont=original'},{itag:251,mimeType:'audio/webm; codecs="opus"',bitrate:128000}]};
   assert.equal(sanitizeRequest({action:'download',url,sabr:mixed}).sabr.formats.length,4);
   assert.throws(()=>sanitizeRequest({action:'download',url,sabr:{...sabr,formats:[...sabr.formats,{itag:999,mimeType:'text/html',bitrate:1}]}}));

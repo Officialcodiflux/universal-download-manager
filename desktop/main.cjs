@@ -42,7 +42,10 @@ if (process.argv.includes('--native-host')) {
       await fileIcons.load(engine.downloads);
       let desktopReady;
       const readyForDownloads = new Promise(resolve => { desktopReady = resolve; });
-      try { bridge = await startBridge(engine, { dataDirectory: app.getPath('userData'), onDownload: async payload => {
+      try { bridge = await startBridge(engine, { dataDirectory: app.getPath('userData'), onHandoff: async id => {
+        await readyForDownloads;
+        await handlers.openProgress({id}).catch(()=>{});
+      }, onDownload: async payload => {
         await readyForDownloads;
         const reviewOnly = payload.startNow !== true && engine.settings.confirmBrowserDownloads;
         const ids = await engine.add({ ...payload, reviewOnly, reuseActive:true });

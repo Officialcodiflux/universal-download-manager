@@ -91,7 +91,7 @@ export class DownloadEngine extends EventEmitter {
     try {
       const state = JSON.parse(await fs.readFile(this.statePath, 'utf8'));
       this.updateSettings(state.settings || {}, false);
-      this.downloads = (state.downloads || []).map(d => ({ ...d, status: TRANSIENT.has(d.status) ? 'paused' : d.status, speed: 0 }));
+      this.downloads = (state.downloads || []).map(d => ({ ...d, handoff:undefined, status: TRANSIENT.has(d.status) ? 'paused' : d.status, speed: 0 }));
     } catch (error) { if (error.code !== 'ENOENT') throw new Error(`Could not load download history: ${error.message}`); }
     this.timer = setInterval(() => this.tick(), this.tickMs);
     this.timer.unref();
@@ -99,7 +99,7 @@ export class DownloadEngine extends EventEmitter {
     return this;
   }
   snapshot() {
-    return { downloads: this.downloads.map(({ segments, headers, validator, sabr, ...d }) => ({ ...d,
+    return { downloads: this.downloads.filter(d=>!d.handoff).map(({ segments, headers, validator, sabr, ...d }) => ({ ...d,
       streamProgress: d.kind==='hls'?streamProgress(segments||[]):undefined,
       connectionsProgress: (segments || []).map(s => ({ start: s.start, end: s.end, downloaded: s.downloaded,
         total: s.end === null ? null : s.end - s.start + 1,
@@ -143,7 +143,7 @@ export class DownloadEngine extends EventEmitter {
     this.settings = next;
     if (save) return this.persist().then(() => { this.changed(); this.tick(); return this.snapshot(); });
   }
-  async add({ urls, url, audioUrl, outputFormat, youtubeFormat, sabr, filename, scheduledAt, referer, headers, directory, category, description, queueOnly = false, reviewOnly = false, reuseActive = false } = {}) {
+  async add({ urls, url, audioUrl, outputFormat, youtubeFormat, sabr, filename, scheduledAt, referer, headers, directory, category, description, queueOnly = false, reviewOnly = false, reuseActive = false, handoff } = {}) {
     const source = urls || (url ? [url] : []);
     if (!Array.isArray(source) || !source.length || source.length > 500) throw new Error('Add between 1 and 500 download URLs.');
     const normalized = source.map(validUrl);
@@ -162,25 +162,30 @@ export class DownloadEngine extends EventEmitter {
     if(reuseActive && normalized.length===1){
       const existing=this.downloads.find(d=>!['complete','cancelled','error'].includes(d.status) && d.outputFormat===outputFormat &&
         (sabrSession ? d.sabr?.videoId===sabrSession.videoId && d.sabr?.videoItag===sabrSession.videoItag && d.sabr?.audioItag===sabrSession.audioItag : !d.sabr && d.url===normalized[0] && d.audioUrl===audio && d.youtubeFormat===youtubeFormat));
+      if (existing?.handoff) throw new Error('Browser handoff already pending.');
       if(existing)return [existing.id];
     }
     const added = normalized.map(u => {
       const name = safeFilename(filename || suggestedName(u));
       const selectedCategory = category || categoryFor(name);
-      return { id: randomUUID(), url: u, audioUrl: audio, outputFormat, youtubeFormat, sabr:sabrSession, filename: name, explicitFilename: Boolean(filename), category: selectedCategory, explicitCategory: Boolean(category), description: description || '',
+      return { id: randomUUID(), handoff, url: u, audioUrl: audio, outputFormat, youtubeFormat, sabr:sabrSession, filename: name, explicitFilename: Boolean(filename), category: selectedCategory, explicitCategory: Boolean(category), description: description || '',
         status: queueOnly || reviewOnly ? 'paused' : when && when > Date.now() ? 'scheduled' : 'queued', needsReview: reviewOnly, scheduledAt: when ? new Date(when).toISOString() : null,
         downloaded: 0, total: null, speed: 0, connections: 0, error: null, path: null,
         directory: directory || this.settings.categoryDirectories[selectedCategory] || this.settings.defaultDirectory, createdAt: new Date().toISOString(), segments: [], validator: null,
         headers: cleanHeaders({ ...headers, ...(referer ? { referer } : {}) }) };
     });
     this.downloads.push(...added);
-    await this.persist();
+    try { await this.persist(); }
+    catch (error) {
+      this.downloads = this.downloads.filter(d=>!added.includes(d));
+      throw error;
+    }
     this.changed(); this.tick();
     return added.map(d => d.id);
   }
   async reviewDownload({ id, filename, directory, category, description = '', queueOnly = false, scheduledAt } = {}) {
     const d = this.downloads.find(d => d.id === id);
-    if (!d?.needsReview || this.jobs.has(id)) throw new Error('This download is not waiting for confirmation.');
+    if (d?.handoff || !d?.needsReview || this.jobs.has(id)) throw new Error('This download is not waiting for confirmation.');
     if (directory !== undefined && (typeof directory !== 'string' || !path.isAbsolute(directory))) throw new Error('Choose an absolute save folder.');
     if (category !== undefined && ![...Object.keys(CATEGORY), 'Other'].includes(category)) throw new Error('Invalid category.');
     if (typeof description !== 'string' || description.length > 4096) throw new Error('Description is too long.');
@@ -196,7 +201,7 @@ export class DownloadEngine extends EventEmitter {
   }
   async action(id, action) {
     const d = this.downloads.find(d => d.id === id);
-    if (!d) throw new Error('Download not found.');
+    if (!d || d.handoff) throw new Error('Download not found.');
     if (!['pause', 'resume', 'retry', 'cancel', 'remove'].includes(action)) throw new Error('Unknown download action.');
     if (action === 'pause' || action === 'cancel' || action === 'remove') {
       const job = this.jobs.get(id);

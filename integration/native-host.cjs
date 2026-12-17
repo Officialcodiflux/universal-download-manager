@@ -68,17 +68,16 @@ function sanitizeSabr(value,downloadUrl) {
   if(!formats.some(f=>f.itag===audioItag&&/^audio\/mp4/i.test(f.mimeType))||videoItag!==undefined&&!formats.some(f=>f.itag===videoItag&&/^video\/mp4/i.test(f.mimeType)))throw new Error('Selected SABR format is unavailable.');
   const client=value.clientInfo||{};
   const clientInfo={clientName:boundedInteger(client.clientName||1,10000),clientVersion:boundedText(String(client.clientVersion||''),80,/^[\w.-]*$/)};
-  let requestBody;
-  if(value.requestBody!==undefined){
-    requestBody=boundedText(value.requestBody,350000,/^[A-Za-z0-9+/]*={0,2}$/);
-    const decoded=Buffer.from(requestBody,'base64');
-    if(!decoded.length||decoded.length>262144||decoded.toString('base64').replace(/=+$/,'')!==requestBody.replace(/=+$/,''))throw new Error('Invalid SABR request body.');
-  }
-  return {videoId,serverAbrStreamingUrl,videoPlaybackUstreamerConfig,clientInfo,formats,videoItag,audioItag,requestBody};
+  return {videoId,serverAbrStreamingUrl,videoPlaybackUstreamerConfig,clientInfo,formats,videoItag,audioItag};
 }
 function sanitizeRequest(message) {
-  if (!message || !['download','formats'].includes(message.action)) throw new Error('Unsupported native action.');
+  if (['finish','discard'].includes(message?.action)) {
+    if (typeof message.id !== 'string' || !/^[0-9a-f]{64}$/.test(message.id)) throw new Error('Invalid handoff ticket.');
+    return {action:message.action, id:message.id};
+  }
+  if (!message || !['download','prepare','formats'].includes(message.action)) throw new Error('Unsupported native action.');
   const result = {url:validateUrl(message.url)};
+  if (message.action === 'prepare') result.action = 'prepare';
   if(message.action==='formats') {
     const u=new URL(result.url);
     if(u.protocol!=='https:'||!['www.youtube.com','youtube.com','m.youtube.com'].includes(u.hostname)||u.pathname!=='/watch'||!/^[\w-]{11}$/.test(u.searchParams.get('v')||''))throw new Error('A YouTube watch URL is required.');
@@ -95,13 +94,6 @@ function sanitizeRequest(message) {
     result.filename = message.filename;
   }
   if (message.referer) result.referer = validateUrl(message.referer);
-  if(message.requestHeaders && typeof message.requestHeaders==='object' && !Array.isArray(message.requestHeaders)) {
-    result.headers={};
-    for(const name of ['cookie','authorization','user-agent','origin','referer']) {
-      const value=message.requestHeaders[name];
-      if(typeof value==='string'&&value.length<=16384&&!/[\r\n\0]/.test(value)) result.headers[name]=value;
-    }
-  }
   // Unknown headers and filesystem paths are never forwarded.
   return result;
 }
@@ -114,7 +106,7 @@ function readBridge(configPath) {
 function submitDownload(payload, config) {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify(payload);
-    const request = http.request({host:'127.0.0.1',port:config.port,path:payload.action==='formats'?'/formats':'/downloads',method:'POST',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body),'Authorization':`Bearer ${config.token}`},timeout:payload.action==='formats'?55000:15000}, response => {
+    const request = http.request({host:'127.0.0.1',port:config.port,path:['prepare','finish','discard'].includes(payload.action)?'/handoff/'+payload.action:payload.action==='formats'?'/formats':'/downloads',method:'POST',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body),'Authorization':`Bearer ${config.token}`},timeout:payload.action==='formats'?55000:15000}, response => {
       let result='';
       response.on('data', chunk => { result += chunk; if (result.length > MAX_MESSAGE) response.destroy(new Error('Desktop response too large.')); });
       response.on('error',reject);
