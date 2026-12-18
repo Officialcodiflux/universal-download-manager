@@ -25,6 +25,10 @@ async function trial(name,index) {
   try {
     engine=await new builds[name]({dataDirectory:root,downloadDirectory:root}).init();
     await engine.updateSettings({connections:8,speedLimitKbps:cap});
+    let assemblyStart=0;
+    engine.on('change',()=>{
+      if (!assemblyStart && engine.downloads[0]?.status==='assembling') assemblyStart=performance.now();
+    });
     const start=performance.now();
     await engine.add({url:source.href});
     const [d]=engine.downloads;
@@ -40,7 +44,7 @@ async function trial(name,index) {
     if(hash.digest('hex')!==sha256.toLowerCase()) throw Error('Checksum mismatch.');
     const rate=d.downloaded/ms/1000;
     rates[name].push(rate);
-    console.log(JSON.stringify({name,trial:index,capKiBps:cap,bytes:d.downloaded,ms:Math.round(ms),ranges:d.segments.length,MBps:+rate.toFixed(2),verified:true}));
+    console.log(JSON.stringify({name,trial:index,capKiBps:cap,bytes:d.downloaded,ms:Math.round(ms),assemblyMs:assemblyStart?Math.round(ms+start-assemblyStart):null,ranges:d.segments.length,MBps:+rate.toFixed(2),verified:true}));
   } finally {
     await engine?.close();
     await rm(root,{recursive:true,force:true,maxRetries:5});

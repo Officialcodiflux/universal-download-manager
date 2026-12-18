@@ -687,7 +687,10 @@ export class DownloadEngine extends EventEmitter {
       for (const file of files) {
         const input = await fs.open(file, 'r');
         try {
-          for await (const chunk of input.createReadStream()) { signal.throwIfAborted(); await out.writeFile(chunk); hash?.update(chunk); written+=chunk.length; }
+          // Bound assembly memory per file while reducing small disk writes.
+          for await (const chunk of input.createReadStream({highWaterMark:512*1024})) {
+            signal.throwIfAborted(); await out.writeFile(chunk); hash?.update(chunk); written+=chunk.length;
+          }
         } finally { await input.close(); }
       }
       if (!converted && !d.kind && Number.isSafeInteger(d.total) && d.total!==written)

@@ -51,4 +51,5 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --omit=dev --ignore-scripts
-      - run: node benchmarks/line.mjs https://registry.npmjs.org/@sparticuz/chromium/-/chromium-158.0.1.tgz 7501f4d7659320a25c86568246c2ca87f5517860fb4af0e165d67c2e940fb84e --compare-capped
+      - name: Compare ranged HTTPS transfers with the pinned Electron distribution
+        run: node benchmarks/line.mjs https://github.com/electron/electron/releases/download/v44.9.1/electron-v44.9.1-win32-x64.zip 41bd7900bd42d0f49110a81617876137041fbbf473466920248ddb076349ef91 --compare-capped
