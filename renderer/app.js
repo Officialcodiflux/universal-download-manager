@@ -461,10 +461,7 @@ start().then(async()=>{
     await refreshIntegrationInfo(true);
     return;
   }
-  if(state.integration.packaged && !state.integration.connectedBrowsers?.length && !localStorage.getItem('browser-setup-introduced') && !$$('dialog[open]').length){
-    await openIntegration();
-    localStorage.setItem('browser-setup-introduced','1');
-  }
+  // Setup is requested explicitly by the interactive installer. Respect opt-outs.
 });
 
 $('#playlist-preview').onclick=async()=>{

@@ -1,21 +1,40 @@
-const test=require('node:test');
-const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const path=require('node:path');
-const nsi=fs.readFileSync(path.join(__dirname,'..','build','browser-setup-helper.nsi'),'utf8');
-test('installer writes forcelist policies for Chrome, Edge and Brave',()=>{
-  assert.match(nsi,/POLICY_CHROME "Software\\Policies\\Google\\Chrome\\ExtensionInstallForcelist"/);
-  assert.match(nsi,/POLICY_EDGE "Software\\Policies\\Microsoft\\Edge\\ExtensionInstallForcelist"/);
-  assert.match(nsi,/POLICY_BRAVE "Software\\Policies\\BraveSoftware\\Brave\\ExtensionInstallForcelist"/);
-  assert.match(nsi,/!insertmacro forcelistAdd "\$\{POLICY_CHROME\}"/);
-  assert.match(nsi,/!insertmacro forcelistAdd "\$\{POLICY_BRAVE\}"/);
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {EXTENSION_ID} = require('../desktop/extension-store.cjs');
+const read = name => fs.readFileSync(path.join(__dirname,'..','build',name),'utf8');
+const helper = read('browser-setup-helper.nsi');
+const wizard = read('installer.nsh');
+
+test('offer only detected browsers with an opt-out and skip unattended updates', () => {
+  assert.match(wizard,/NSD_Check/);
+  for (const exe of ['chrome.exe','msedge.exe','brave.exe']) {
+    assert.ok(wizard.includes(exe));
+  }
+  assert.match(wizard,/FileExists.*LOCALAPPDATA/);
+  assert.match(wizard,/FileExists.*PROGRAMFILES64/);
+  assert.match(wizard,/FileExists.*PROGRAMFILES32/);
+  assert.match(wizard,/Silent\}[\s\S]*?Abort/);
+  assert.match(wizard,/--updated" \$1[\s\S]*?Abort/);
+  assert.match(wizard,/AndIf\} \$browserFlags != ""/);
+  assert.ok(wizard.includes('--skip-browser-setup'));
 });
-test('forcelist entries use the store extension ID and update URL',()=>{
-  assert.match(nsi,/!define EXTENSION_ID "lpkacmofednpbgfiogbkbiifknnljiob"/);
-  assert.match(nsi,/WriteRegStr HKLM "\$\{KEY\}" "UDM" "\$\{EXTENSION_ID\};\$\{UPDATE_URL\}"/);
+
+test('register the published ID via the store without writing a browser policy', () => {
+  assert.ok(helper.includes(EXTENSION_ID));
+  assert.ok(helper.includes('https://clients2.google.com/service/update2/crx'));
+  assert.match(helper,/SetRegView 32/);
+  assert.match(helper,/\/chrome" \$3\s+\$\{IfNot\} \$\{Errors\}\s+!insertmacro registerBrowser "Software\\Google\\Chrome\\Extensions"/);
+  assert.match(helper,/\/edge" \$3\s+\$\{IfNot\} \$\{Errors\}\s+!insertmacro registerBrowser "Software\\Microsoft\\Edge\\Extensions"/);
+  for (const line of helper.split('\n').filter(s=>/WriteReg/.test(s))) {
+    assert.match(line,/^ *WriteReg(?:Str|DWORD) HKLM "\$\{(?:ROOT|OWNERS)\}/);
+  }
 });
-test('policy writes switch to the 64-bit registry view and are removed on uninstall',()=>{
-  const macro=nsi.slice(nsi.indexOf('!macro forcelistAdd'),nsi.indexOf('!macro forcelistRemove'));
-  assert.match(macro,/SetRegView 64/);
-  assert.match(nsi,/!insertmacro forcelistRemove "\$\{POLICY_BRAVE\}"/);
+
+test('legacy cleanup requires a matching UDM registration and policy value', () => {
+  assert.match(helper,/ReadRegDWORD \$5 .*OWNERS.*owner/);
+  assert.match(helper,/If\} \$5 == 1\s+!insertmacro cleanLegacySetup/);
+  assert.match(helper,/If\} \$4 == "\$\{EXTENSION_ID\};\$\{UPDATE_URL\}"\s+DeleteRegValue HKLM "\$\{KEY\}" "UDM"/);
+  assert.match(helper,/If\} \$1 == 1\s+\$\{AndIf\} \$2 == "\$\{UPDATE_URL\}"/);
 });

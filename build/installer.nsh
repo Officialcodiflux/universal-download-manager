@@ -6,11 +6,35 @@
 !system '"${NSISDIR}\makensis.exe" /V2 "/DOUTPUT_FILE=${BUILD_RESOURCES_DIR}\browser-setup-helper.exe" "${BUILD_RESOURCES_DIR}\browser-setup-helper.nsi"' = 0
 
 !ifndef BUILD_UNINSTALLER
-Var browserSetupCheckbox
-Var browserSetupSelected
+Var chromeBox
+Var edgeBox
+Var braveBox
+Var browserFlags
+Var braveFlag
+Var setupVisited
 
 !macro customPageAfterChangeDir
   Page custom browserSetupPage browserSetupLeave
+!macroend
+
+; Match the standard Windows locations used by desktop/browser-setup.cjs.
+!macro browserChoice target relative caption top flag
+  StrCpy ${target} 0
+  ${If} ${FileExists} "$LOCALAPPDATA\${relative}"
+  ${OrIf} ${FileExists} "$PROGRAMFILES64\${relative}"
+  ${OrIf} ${FileExists} "$PROGRAMFILES32\${relative}"
+    ${NSD_CreateCheckbox} 0 ${top} 100% 15u "${caption}"
+    Pop ${target}
+    ${If} $setupVisited == ""
+      ${NSD_Check} ${target}
+    ${Else}
+      ClearErrors
+      ${GetOptions} "$browserFlags $braveFlag" "${flag}" $1
+      ${IfNot} ${Errors}
+        ${NSD_Check} ${target}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
 !macroend
 
 Function browserSetupPage
@@ -23,29 +47,57 @@ Function browserSetupPage
   ${IfNot} ${Errors}
     Abort
   ${EndIf}
-  !insertmacro MUI_HEADER_TEXT "Browser download buttons" "Optional browser integration."
+  !insertmacro MUI_HEADER_TEXT "Connect your browsers" "Choose where to offer the UDM extension."
   nsDialogs::Create 1018
   Pop $0
-  ${NSD_CreateLabel} 0 0 100% 42u "Optional machine-wide browser policy requires administrator approval and can prevent users from removing the store extension. Leave unchecked to set up your own browser later from UDM."
+  ${NSD_CreateLabel} 0 0 100% 34u "Chrome and Edge can offer the extension from the Chrome Web Store to all users on this PC. Windows asks for administrator approval. Uncheck a browser to skip it."
   Pop $0
-  ${NSD_CreateCheckbox} 0 55u 100% 22u "Use browser policy for Chrome, Edge and Brave"
-  Pop $browserSetupCheckbox
-  ${NSD_Uncheck} $browserSetupCheckbox
+  !insertmacro browserChoice $chromeBox "Google\Chrome\Application\chrome.exe" "Google Chrome" 38u "/chrome"
+  !insertmacro browserChoice $edgeBox "Microsoft\Edge\Application\msedge.exe" "Microsoft Edge" 56u "/edge"
+  !insertmacro browserChoice $braveBox "BraveSoftware\Brave-Browser\Application\brave.exe" "Brave - open the official store when UDM launches" 74u "--brave-store"
+  ${If} $chromeBox == 0
+  ${AndIf} $edgeBox == 0
+  ${AndIf} $braveBox == 0
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 99u 100% 40u "Restart your browser, then approve the extension if prompted. You can disable or remove it at any time. For more options, open Browser integration in UDM."
+  Pop $0
   nsDialogs::Show
 FunctionEnd
 
 Function browserSetupLeave
-  ${NSD_GetState} $browserSetupCheckbox $browserSetupSelected
+  StrCpy $setupVisited 1
+  StrCpy $browserFlags ""
+  StrCpy $braveFlag ""
+  ${If} $chromeBox != 0
+    ${NSD_GetState} $chromeBox $0
+    ${If} $0 == ${BST_CHECKED}
+      StrCpy $browserFlags "/chrome "
+    ${EndIf}
+  ${EndIf}
+  ${If} $edgeBox != 0
+    ${NSD_GetState} $edgeBox $0
+    ${If} $0 == ${BST_CHECKED}
+      StrCpy $browserFlags "$browserFlags/edge "
+    ${EndIf}
+  ${EndIf}
+  ${If} $braveBox != 0
+    ${NSD_GetState} $braveBox $0
+    ${If} $0 == ${BST_CHECKED}
+      StrCpy $braveFlag "--brave-store"
+    ${EndIf}
+  ${EndIf}
 FunctionEnd
 
 !macro customFinishPage
   Function StartApp
     ${If} ${isUpdated}
       StrCpy $1 "--updated"
-    ${ElseIf} $browserSetupSelected == ${BST_CHECKED}
-      StrCpy $1 "--browser-setup"
+    ${ElseIf} $browserFlags != ""
+    ${OrIf} $braveFlag != ""
+      StrCpy $1 "--browser-setup $braveFlag"
     ${Else}
-      StrCpy $1 ""
+      StrCpy $1 "--skip-browser-setup"
     ${EndIf}
     ; Launch the executable installed by THIS wizard, not an older shortcut.
     ${StdUtils.ExecShellAsUser} $0 "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "open" "$1"
@@ -57,10 +109,10 @@ FunctionEnd
 
 !macro customInstall
   ${IfNot} ${Silent}
-  ${AndIf} $browserSetupSelected == ${BST_CHECKED}
+  ${AndIf} $browserFlags != ""
     InitPluginsDir
     File /oname=$PLUGINSDIR\UdmBrowserSetup.exe "${BUILD_RESOURCES_DIR}\browser-setup-helper.exe"
-    !insertmacro UdmShellExecResult "runas" "$PLUGINSDIR\UdmBrowserSetup.exe" '/owner=$\"$INSTDIR$\"' $0 $1
+    !insertmacro UdmShellExecResult "runas" "$PLUGINSDIR\UdmBrowserSetup.exe" '$browserFlags/owner=$\"$INSTDIR$\"' $0 $1
     ${If} $1 != 0
       MessageBox MB_OK "The app is installed. Automatic browser setup was not completed. You can install the extension later from Browser integration."
     ${ElseIf} $0 != 0

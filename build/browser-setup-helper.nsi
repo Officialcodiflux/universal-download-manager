@@ -23,6 +23,11 @@ Var owner
       Quit
     ${EndIf}
     WriteRegDWORD HKLM "${ROOT}\${EXTENSION_ID}" "UDMOwned" 1
+    ${If} ${Errors}
+      DeleteRegValue HKLM "${ROOT}\${EXTENSION_ID}" "update_url"
+      SetErrorLevel 1
+      Quit
+    ${EndIf}
   ${EndIf}
 !macroend
 
@@ -37,21 +42,20 @@ Var owner
   ${EndIf}
 !macroend
 
-; Forcelist policies make Chrome, Edge and Brave install the store extension without an
-; Enable prompt. Policy keys live in the 64-bit registry view, so switch to it first.
-!macro forcelistAdd KEY
+; Only clean up a legacy UDM entry when both its owner and its value match.
+!macro clearLegacy KEY
   SetRegView 64
-  ClearErrors
-  WriteRegStr HKLM "${KEY}" "UDM" "${EXTENSION_ID};${UPDATE_URL}"
-  ${If} ${Errors}
-    SetErrorLevel 1
-    Quit
+  ReadRegStr $4 HKLM "${KEY}" "UDM"
+  ${If} $4 == "${EXTENSION_ID};${UPDATE_URL}"
+    DeleteRegValue HKLM "${KEY}" "UDM"
   ${EndIf}
+  SetRegView 32
 !macroend
 
-!macro forcelistRemove KEY
-  SetRegView 64
-  DeleteRegValue HKLM "${KEY}" "UDM"
+!macro cleanLegacySetup
+  !insertmacro clearLegacy "${POLICY_CHROME}"
+  !insertmacro clearLegacy "${POLICY_EDGE}"
+  !insertmacro clearLegacy "${POLICY_BRAVE}"
 !macroend
 
 Section
@@ -64,31 +68,40 @@ Section
     SetErrorLevel 2
     Quit
   ${EndIf}
+  ReadRegDWORD $5 HKLM "${OWNERS}" "$owner"
   ClearErrors
   ${GetOptions} $0 "/remove" $3
   ${IfNot} ${Errors}
-    DeleteRegValue HKLM "${OWNERS}" "$owner"
-    EnumRegValue $1 HKLM "${OWNERS}" 0
-    ${If} $1 == ""
-      !insertmacro unregisterBrowser "Software\Google\Chrome\Extensions"
-      !insertmacro unregisterBrowser "Software\Microsoft\Edge\Extensions"
-      !insertmacro forcelistRemove "${POLICY_CHROME}"
-      !insertmacro forcelistRemove "${POLICY_EDGE}"
-      !insertmacro forcelistRemove "${POLICY_BRAVE}"
-      DeleteRegKey /ifempty HKLM "${OWNERS}"
+    ${If} $5 == 1
+      DeleteRegValue HKLM "${OWNERS}" "$owner"
+      EnumRegValue $1 HKLM "${OWNERS}" 0
+      ${If} $1 == ""
+        !insertmacro unregisterBrowser "Software\Google\Chrome\Extensions"
+        !insertmacro unregisterBrowser "Software\Microsoft\Edge\Extensions"
+        !insertmacro cleanLegacySetup
+        DeleteRegKey /ifempty HKLM "${OWNERS}"
+      ${EndIf}
     ${EndIf}
   ${Else}
+    ${If} $5 == 1
+      !insertmacro cleanLegacySetup
+    ${EndIf}
     ClearErrors
     WriteRegDWORD HKLM "${OWNERS}" "$owner" 1
     ${If} ${Errors}
       SetErrorLevel 1
       Quit
     ${EndIf}
-    !insertmacro registerBrowser "Software\Google\Chrome\Extensions"
-    !insertmacro registerBrowser "Software\Microsoft\Edge\Extensions"
-    !insertmacro forcelistAdd "${POLICY_CHROME}"
-    !insertmacro forcelistAdd "${POLICY_EDGE}"
-    !insertmacro forcelistAdd "${POLICY_BRAVE}"
+    ClearErrors
+    ${GetOptions} $0 "/chrome" $3
+    ${IfNot} ${Errors}
+      !insertmacro registerBrowser "Software\Google\Chrome\Extensions"
+    ${EndIf}
+    ClearErrors
+    ${GetOptions} $0 "/edge" $3
+    ${IfNot} ${Errors}
+      !insertmacro registerBrowser "Software\Microsoft\Edge\Extensions"
+    ${EndIf}
   ${EndIf}
   SetErrorLevel 0
 SectionEnd

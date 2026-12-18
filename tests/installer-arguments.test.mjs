@@ -30,8 +30,38 @@ test('installer launch reads real child results and preserves spaced owner paths
   const commands = [...source.matchAll(/!insertmacro UdmShellExecResult "runas"[^\r\n]*'([^']+)' \$0 \$1/g)].map(match=>match[1]);
   assert.equal(commands.length,2,'exercise both install and uninstall commands');
   for (const command of commands) {
-    const raw = command.replaceAll('$\\"','"').replaceAll('$INSTDIR','C:\\Program Files\\UDM');
+    const raw = command.replaceAll('$browserFlags','/chrome /edge ').replaceAll('$\\"','"').replaceAll('$INSTDIR','C:\\Program Files\\UDM');
     await run(executable,[raw],{windowsVerbatimArguments:true,windowsHide:true,timeout:5000});
+  }
+  // Compile the production logic against a unique HKCU test subtree. No
+  // browser paths, elevation, or machine settings are used in this test.
+  if (process.env.GITHUB_ACTIONS==='true' && process.env.RUNNER_ENVIRONMENT==='github-hosted') {
+    const prefix='Software\\UDMFixture'+process.pid;
+    const original=await fs.readFile(path.join(root,'build','browser-setup-helper.nsi'),'utf8');
+    const isolated=original.replaceAll('HKLM','HKCU').replaceAll('Software\\',prefix+'\\')
+      .replace('RequestExecutionLevel admin','RequestExecutionLevel user');
+    assert.doesNotMatch(isolated,/HKLM|Software\\(?:Google|Microsoft|Policies|UDM\\)/);
+    const program=path.join(temporary,'registration.exe');
+    const fixture=path.join(temporary,'registration.nsi');
+    await fs.writeFile(fixture,isolated);
+    await run(compiler,['/V2','/DOUTPUT_FILE='+program,fixture],{windowsHide:true});
+    const key='HKCU\\'+prefix;
+    const id='lpkacmofednpbgfiogbkbiifknnljiob';
+    const check=async browser=>(await run('reg.exe',['query',key+'\\'+browser+'\\Extensions\\'+id,'/v','update_url','/reg:32'])).stdout;
+    const invoke=flags=>run(program,[flags+' /owner="C:\\Program Files\\UDM"'],{windowsVerbatimArguments:true,timeout:10000});
+    try {
+      await invoke('/chrome');
+      assert.match(await check('Google\\Chrome'),/clients2\.google\.com/);
+      await assert.rejects(check('Microsoft\\Edge'));
+      await invoke('/chrome /edge');
+      assert.match(await check('Microsoft\\Edge'),/clients2\.google\.com/);
+      await assert.rejects(run('reg.exe',['query',key+'\\Policies','/reg:64']));
+      await invoke('/remove');
+      await assert.rejects(check('Google\\Chrome'));
+      await assert.rejects(check('Microsoft\\Edge'));
+    } finally {
+      await run('reg.exe',['delete',key,'/f','/reg:32']).catch(()=>{});
+    }
   }
   const launcher = path.join(temporary,'launcher.exe');
   async function launch(child, args, legacy = false) {

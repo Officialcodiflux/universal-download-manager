@@ -24,7 +24,7 @@ if (process.argv.includes('--native-host')) {
     app.on('second-instance', (_event, argv) => {
       if (argv.includes('--browser-setup')) {
         browserSetupRequested = true;
-        openBrowserSetup?.().catch(error => dialog.showErrorBox('Browser setup unavailable', error.message));
+        openBrowserSetup?.(argv).catch(error => dialog.showErrorBox('Browser setup unavailable', error.message));
       } else if (!argv.includes('--browser-download') && !argv.includes('--background')) { window?.show(); window?.restore(); window?.focus(); }
     });
     app.whenReady().then(async () => {
@@ -325,7 +325,7 @@ if (process.argv.includes('--native-host')) {
       });
       ipcMain.handle('downloader:closeProgress',event=>{if(integrationWindow&&!integrationWindow.isDestroyed()&&event.senderFrame===integrationWindow.webContents.mainFrame){integrationWindow.close();return;}if(optionsWindow&&!optionsWindow.isDestroyed()&&event.senderFrame===optionsWindow.webContents.mainFrame){optionsWindow.close();return;}if(addWindow&&!addWindow.isDestroyed()&&event.senderFrame===addWindow.webContents.mainFrame){addWindow.close();return;}if(schedulerWindow&&!schedulerWindow.isDestroyed()&&event.senderFrame===schedulerWindow.webContents.mainFrame){schedulerWindow.close();return;}for(const progress of progressWindows.values())if(event.senderFrame===progress.webContents.mainFrame){progress.close();break;}});
       ipcMain.handle('downloader:resizeProgress',(event,{expanded}={})=>{for(const progress of progressWindows.values())if(event.senderFrame===progress.webContents.mainFrame){const remembered=progressWindowSizes.get(progress)||{expanded:{width:565,height:485}},[width,height]=progress.getSize();if(expanded){progress.setMinimumSize(540,440);progress.setSize(Math.max(540,remembered.expanded.width),Math.max(440,remembered.expanded.height),true);}else{if(height>360)remembered.expanded={width,height};progressWindowSizes.set(progress,remembered);progress.setMinimumSize(540,325);progress.setSize(Math.max(540,width),340,true);}return;}});
-      window = new BrowserWindow({ show: !browserSetupRequested && !process.argv.includes('--browser-download') && !process.argv.includes('--background'), width: 805, height: 465, minWidth: 760, minHeight: 450,
+      window = new BrowserWindow({ show: !process.argv.includes('--browser-download') && !process.argv.includes('--background'), width: 1120, height: 680, minWidth: 760, minHeight: 450,
         title: 'UDM', icon: appIconPath, backgroundColor: '#f0f0f0', autoHideMenuBar: false,
         webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -425,7 +425,15 @@ if (process.argv.includes('--native-host')) {
         }
       });
       if (support.releaseUpdates) updateController.start();
-      openBrowserSetup = openIntegrationWindow;
+      openBrowserSetup = async (argv = process.argv) => {
+        showDashboard();
+        await openIntegrationWindow();
+        const brave = browsers.find(item => item.name === 'Brave');
+        if (argv.includes('--brave-store') && brave?.installed && brave.setupState === 'missing') {
+          try { await handlers.browserSetup({action:'store',browser:'Brave'}); }
+          catch (error) { dialog.showErrorBox('Open the UDM store listing in Brave', error.message); }
+        }
+      };
       if (browserSetupRequested) await openBrowserSetup();
     }).catch(error => { dialog.showErrorBox('UDM could not start', error.stack || error.message); quitting = true; app.quit(); });
     app.on('before-quit', event => {
