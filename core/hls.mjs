@@ -44,6 +44,7 @@ export function parseHls(text, base) {
 export async function fetchPlaylist(url, headers, signal) {
   const response = await request(url, { headers, signal });
   try {
+    if ([401,403,410].includes(response.statusCode)) throw new Error('Access expired or denied. Refresh the manifest with an authorized link.');
     if (response.statusCode !== 200) throw new Error(`Playlist returned HTTP ${response.statusCode}.`);
     const buffers = []; let length = 0;
     for await (const chunk of response) { length += chunk.length; if (length > 2 * 1024 * 1024) throw new Error('HLS playlist exceeds 2 MiB.'); buffers.push(chunk); }

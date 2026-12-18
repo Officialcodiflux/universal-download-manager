@@ -96,7 +96,7 @@ body.options-window{background:#f0f0f0}
 
 /* Add URL and Scheduler are movable native windows; only Windows draws their title bars. */
 body.add-window,body.scheduler-window{background:#f0f0f0}
-.add-window .app-shell,.add-window #toast,.add-window dialog:not(#add-dialog),.scheduler-window .app-shell,.scheduler-window #toast,.scheduler-window dialog:not(#scheduler-dialog){display:none!important}
+.add-window .app-shell,.add-window #toast,.add-window dialog:not(#add-dialog):not(#playlist-dialog),.scheduler-window .app-shell,.scheduler-window #toast,.scheduler-window dialog:not(#scheduler-dialog){display:none!important}
 .add-window #add-dialog,.scheduler-window #scheduler-dialog{display:block;position:static;margin:0;width:100%;max-width:none;height:100vh;max-height:none;border:0;box-shadow:none;border-radius:0;overflow:hidden}
 .scheduler-window #scheduler-dialog{display:flex;flex-direction:column}
 .add-window #add-dialog::backdrop,.scheduler-window #scheduler-dialog::backdrop{display:none}
@@ -197,3 +197,9 @@ body{font-family:"Segoe UI",system-ui,sans-serif}
 :root[data-theme=dark] :is(.toolbar .tool:not(:disabled):hover,.download-row:hover td,.download-row.selected td,.row-menu-item:hover,.view-tab.selected,.button.primary){background:#235084;color:#fff}
 :root[data-theme=dark] .toolbar .tool:disabled{opacity:.42}
 :root[data-theme=dark] .download-row td .row-status{color:#f6f9ff;background:#315375}
+
+#playlist-dialog{width:min(530px,94vw);max-height:94vh}
+#playlist-items{max-height:48vh;overflow:auto;margin-top:8px;background:Canvas;color:CanvasText;border:1px solid #aaa}
+#playlist-items label{display:flex;gap:6px;align-items:center;padding:5px;overflow-wrap:anywhere}
+#playlist-items input,#power-option input{flex:none;width:auto}
+#power-option[hidden]{display:none}

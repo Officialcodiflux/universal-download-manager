@@ -30,6 +30,7 @@ if (process.argv.includes('--native-host')) {
     app.whenReady().then(async () => {
       const { importLinks,queueReport } = await import('../core/queues.mjs');
       const { temporary:isTemporary } = await import('../core/recovery.mjs');
+      const { playlistEntries } = await import('../core/youtube.mjs');
       const { DownloadEngine } = await import('../core/engine.mjs');
       const { startBridge } = await import('../core/bridge.mjs');
       engine = await new DownloadEngine({ dataDirectory: app.getPath('userData'), downloadDirectory: app.getPath('downloads') }).init();
@@ -128,7 +129,18 @@ if (process.argv.includes('--native-host')) {
       browserScan.unref();
       const integration = async () => { await connectBrowsers(); return integrationInfo(); };
       const integrationInfo = () => ({ support, port: bridge?.port || null, connectedBrowsers, browsers, connectionError, extensionPath: path.join(integrationRoot, 'extension'), integrationPath: path.join(integrationRoot, 'integration'), packaged: app.isPackaged, executable: app.getPath('exe') });
-      const snapshot = () => ({ ...engine.snapshot(), integration: integrationInfo(), fileIcons: fileIcons.snapshot() });
+      const finish=require('./queue-finish.cjs').queueFinish(engine,async name=>{
+        const result=await dialog.showMessageBox({type:'question',message:'Queue “'+name+'” is complete.',
+          detail:'Shut down this PC now? Save your work before continuing.',
+          buttons:['Keep PC on','Shut down now'],defaultId:0,cancelId:0,noLink:true});
+        return result.response===1 && !quitting;
+      },()=>require('node:util').promisify(require('node:child_process').execFile)(
+        path.join(process.env.SystemRoot || 'C:\Windows','System32','shutdown.exe'),['/s','/t','0'],{windowsHide:true}));
+      engine.on('settled',name=>{
+        if (!finish.list().includes(name)) return;
+        finish.finished(name).catch(()=>dialog.showErrorBox('UDM','Windows could not shut down.')).finally(()=>engine.changed());
+      });
+      const snapshot = () => ({ ...engine.snapshot(), shutdownQueues:finish.list(), powerSupported:process.platform==='win32', integration: integrationInfo(), fileIcons: fileIcons.snapshot() });
       const shutdownServices = () => shutdownPromise ||= Promise.resolve().then(() => bridge?.close()).then(() => engine?.close());
       const openIntegrationWindow = async () => {
         if (!support.nativeBrowser) {
@@ -232,9 +244,14 @@ if (process.argv.includes('--native-host')) {
           }
           showProgress(progress);
         },
+        playlist: input=>playlistEntries(input),
         fileLimit: ({id,speed}) => engine.fileLimit(id,speed),
         bulk: options => engine.bulk(options),
-        setQueue: options => engine.setQueue(options),
+        setQueue: async options => {
+          await engine.setQueue(options);
+          finish.set(options.name,process.platform==='win32' && options.shutdown===true);
+          engine.changed();
+        },
         refreshAddress: ({id,url}) => engine.refreshAddress(id,url),
         online: () => engine.online(),
         add: data => engine.add(data),
@@ -352,9 +369,9 @@ if (process.argv.includes('--native-host')) {
         { label: 'Help', submenu: [ { label: 'Browser integration…', click: command('integration') }, { label: 'Check for updates…', enabled:support.releaseUpdates, click: () => updateController?.check({ manual: true }) }, { type: 'separator' }, { label: 'About UDM', click: async () => {
           const homepage = 'https://github.com/Officialcodiflux/universal-download-manager';
           const { response } = await dialog.showMessageBox(window, { type: 'none', icon: appIconPath, title: 'About UDM', message: `UDM - Universal Download Manager ${app.getVersion()}`,
-            detail: `Download Faster. Manage Everything.\n\nDeveloped by Codiflux.\nDeveloper: Muneeb Ali\nContact: +92-3395325053\n© ${new Date().getFullYear()} Codiflux. Released under the MIT License.\n\n${homepage}`,
-            buttons: ['OK', 'Visit website'], defaultId: 0, cancelId: 0, noLink: true });
-          if (response === 1) await shell.openExternal(homepage);
+            detail: `Download Faster. Manage Everything.\n\nDeveloped by Codiflux.\nDeveloper: Muneeb Ali\nReport issues on the GitHub project page.\n© ${new Date().getFullYear()} Codiflux. Released under the MIT License.\n\n${homepage}`,
+            buttons: ['OK', 'GitHub Issues'], defaultId: 0, cancelId: 0, noLink: true });
+          if (response === 1) await shell.openExternal(homepage+'/issues');
         } } ] }
       ]));
       engine.on('change', async () => {

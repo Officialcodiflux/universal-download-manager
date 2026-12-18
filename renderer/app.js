@@ -201,7 +201,7 @@ function percentage(d) { return statusOf(d) === 'completed' ? 100 : numeric(d.to
 function messageOf(error) { return error?.message || String(error || 'The operation failed.'); }
 function notify(message,error = false) { clearTimeout(toastTimer); $('#toast-text').textContent = message; $('#toast').dataset.error = String(error); $('#toast').hidden = false; toastTimer = setTimeout(() => { $('#toast').hidden = true; },error ? 14000 : 7000); }
 async function call(method,...args) { if (!api || typeof api[method] !== 'function') throw new Error('The download service is unavailable. Restart UDM.'); const result = await api[method](...args); if (result?.error && !result.downloads) throw new Error(typeof result.error === 'string' ? result.error : result.error.message || 'The request failed.'); return result; }
-function acceptSnapshot(snapshot) { if (!snapshot || !Array.isArray(snapshot.downloads)) return; state = {downloads:snapshot.downloads,settings:snapshot.settings || state.settings,integration:snapshot.integration || state.integration,fileIcons:snapshot.fileIcons || state.fileIcons}; const valid=new Set(state.downloads.map(d=>d.id)); for(const id of selectedIds)if(!valid.has(id))selectedIds.delete(id); if (!valid.has(selectedId)) selectedId = selectedIds.values().next().value || null; if (!valid.has(selectionAnchorId)) selectionAnchorId = selectedId; $('#download-list').setAttribute('aria-busy','false'); $('#connection-label').textContent = 'Connected'; render(); if (!$$('dialog[open]').length) { const review = progressMode && state.downloads.find(d => d.id === progressMode && d.needsReview && !dismissedReviews.has(d.id)); if (review) openReview(review.id); } }
+function acceptSnapshot(snapshot) { if (!snapshot || !Array.isArray(snapshot.downloads)) return; state = {shutdownQueues:snapshot.shutdownQueues||[],powerSupported:snapshot.powerSupported,downloads:snapshot.downloads,settings:snapshot.settings || state.settings,integration:snapshot.integration || state.integration,fileIcons:snapshot.fileIcons || state.fileIcons}; const valid=new Set(state.downloads.map(d=>d.id)); for(const id of selectedIds)if(!valid.has(id))selectedIds.delete(id); if (!valid.has(selectedId)) selectedId = selectedIds.values().next().value || null; if (!valid.has(selectionAnchorId)) selectionAnchorId = selectedId; $('#download-list').setAttribute('aria-busy','false'); $('#connection-label').textContent = 'Connected'; render(); if (!$$('dialog[open]').length) { const review = progressMode && state.downloads.find(d => d.id === progressMode && d.needsReview && !dismissedReviews.has(d.id)); if (review) openReview(review.id); } }
 async function refresh() { acceptSnapshot(await call('snapshot')); }
 function selected() { return state.downloads.find(d => d.id === selectedId); }
 function canResume(d) { return d && !d.needsReview && ['paused','queued','scheduled','failed','cancelled'].includes(statusOf(d)); }
@@ -256,7 +256,7 @@ function showRowMenu(d,x,y) {
     if (canPause(d)) items.push(menuItem('Pause', () => performAction(d, 'pause')));
     if (status === 'completed') { items.push(menuItem('Open file', () => performAction(d,'open'))); items.push(menuItem('Open folder', () => performAction(d,'reveal'))); }
   }
-  if (!d.needsReview && !d.kind && !d.audioUrl && !d.youtubeFormat && ['paused','failed'].includes(status)) {
+  if (!d.needsReview && (!d.kind || ['hls','dash'].includes(d.kind)) && !d.audioUrl && !d.separateAudio && !d.youtubeFormat && ['paused','failed'].includes(status)) {
     items.push(menuItem('Refresh download address…',()=>{
       addressDialog.dataset.id = d.id;
       $('#open-source').hidden=!d.hasSource;
@@ -301,6 +301,8 @@ function openSettings() { if(!optionsMode){call('openOptions').catch(error=>noti
 const queueSelect = $('#queue-select');
 function loadRule(){
   const rule=(state.settings.queues||[]).find(r=>r.name===queueSelect.value);
+  $('#power-option').hidden=!state.powerSupported;
+  $('#queue-power').checked=state.shutdownQueues?.includes(queueSelect.value) || false;
   $('#queue-count').value=rule?.concurrency || state.settings.maxConcurrent || 3;
   $('#queue-rate').value=rule?.speed || 0;
   const stop = rule?.stopAt && new Date(rule.stopAt);
@@ -316,6 +318,8 @@ function queueSummary() {
     if(names.includes(prior))queueSelect.value=prior;
     loadRule();
   }
+  const power=$('#queue-power'), armed=String(!!state.shutdownQueues?.includes(queueSelect.value));
+  if (power.dataset.armed!==armed) {power.checked=armed==='true';power.dataset.armed=armed;}
   const batch=state.downloads.filter(d=>(d.queue||'Default')===queueSelect.value);
   const pending=batch.filter(d=>!['completed','cancelled'].includes(statusOf(d)));
   const speed=pending.reduce((n,d)=>n+numeric(d.speed),0);
@@ -330,7 +334,7 @@ async function queueCommand(action){
     if (action==='save'||action==='schedule') {
       if(action==='schedule' && !(Date.parse(startAt)>Date.now())) throw Error('Choose a future start time.');
       if(action==='schedule' && $('#queue-stop').value && Date.parse($('#queue-stop').value)<=Date.parse(startAt)) throw Error('Stop time must follow start time.');
-      await call('setQueue',{name,concurrency:Number($('#queue-count').value),speed:Number($('#queue-rate').value),stopAt:$('#queue-stop').value});
+      await call('setQueue',{name,shutdown:$('#queue-power').checked,concurrency:Number($('#queue-count').value),speed:Number($('#queue-rate').value),stopAt:$('#queue-stop').value});
     }
     if(action!=='save') await call('bulk',{name,action,startAt});
     feedback.textContent='Queue updated.';
@@ -462,3 +466,39 @@ start().then(async()=>{
     localStorage.setItem('browser-setup-introduced','1');
   }
 });
+
+$('#playlist-preview').onclick=async()=>{
+  const button=$('#playlist-preview'), dialog=$('#playlist-dialog'), field=$('#download-urls');
+  const error=$('#add-error'), all=$('#playlist-all'), use=$('#playlist-use'), list=$('#playlist-items');
+  const input=field.value.trim();
+  button.disabled=true; button.textContent='Checking playlist…'; error.hidden=true;
+  try {
+    if (/\r|\n/.test(input)) throw Error('Enter just one playlist URL.');
+    const {items,limited}=await call('playlist',input);
+    if (field.value.trim()!==input || pendingReviewId || !$('#add-dialog').open) return;
+    $('#playlist-summary').textContent=items.length+' videos available.'+(limited?' Showing the first 500 entries.':'');
+    list.replaceChildren();
+    const selected=new Set();
+    function update(){
+      all.checked=selected.size===items.length;
+      all.indeterminate=selected.size>0 && !all.checked;
+      use.disabled=!selected.size;
+      use.textContent='Use selected links ('+selected.size+')';
+    }
+    const boxes=items.map(({url,title})=>{
+      const label=document.createElement('label'), box=document.createElement('input');
+      box.type='checkbox';
+      box.onchange=()=>{if (box.checked) selected.add(url);else selected.delete(url);update();};
+      label.append(box,title);list.append(label);return box;
+    });
+    all.onchange=()=>{
+      const checked=all.checked;
+      boxes.forEach((box,i)=>{box.checked=checked;if(checked)selected.add(items[i].url);else selected.delete(items[i].url);});
+      update();
+    };
+    use.onclick=()=>{field.value=items.filter(item=>selected.has(item.url)).map(item=>item.url).join('\n');dialog.close();};
+    $('#playlist-close').onclick=()=>dialog.close();
+    update();dialog.showModal();
+  } catch(e) {error.textContent=messageOf(e);error.hidden=false;}
+  finally {button.disabled=false;button.textContent='Preview YouTube playlist…';}
+};

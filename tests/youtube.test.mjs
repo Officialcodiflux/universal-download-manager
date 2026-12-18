@@ -27,3 +27,16 @@ test('stream progress uses measured segments without inventing an exact file siz
   assert.equal(streamProgress([{done:true,downloaded:10}]).estimatedBytes,null);
   assert.deepEqual(streamProgress([{done:true,downloaded:10},{done:true,downloaded:30},{done:false,downloaded:2}]),{completed:2,total:3,estimatedBytes:60});
 });
+import {playlistEntries} from '../core/youtube.mjs';
+test('playlist preview canonicalizes input, bounds entries and drops unavailable or duplicate videos',async()=>{
+  const input='https://www.youtube.com/watch?v=abcdefghijkl&list=PL_example_id&token=not-forwarded';
+  const result=await playlistEntries(input,async args=>{
+    assert.equal(args.at(-1),'https://www.youtube.com/playlist?list=PL_example_id');
+    assert.ok(args.includes('--flat-playlist'));
+    const rows=[{id:'abcdefghijk',title:'First'},{id:'abcdefghijk',title:'First'},
+      {id:'abcdefghijl',availability:'private'},{id:'abcdefghijm',is_live:true},{id:'bad'},...Array(495).fill(null),{id:'12345678901'}];
+    return JSON.stringify({entries:rows});
+  });
+  assert.deepEqual(result,{items:[{url:'https://www.youtube.com/watch?v=abcdefghijk',title:'First'}],limited:true});
+  await assert.rejects(playlistEntries('https://youtube.com.example/playlist?list=PL_example_id'),/public YouTube/);
+});

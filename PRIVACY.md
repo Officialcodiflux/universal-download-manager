@@ -17,7 +17,10 @@ browser authentication will work only in the browser.
 For a selected download or an eligible automatic transfer, the extension sends
 the download URL, optional file name, same-origin referrer without a query and
 selected media metadata to UDM through native messaging. Media candidates
-are kept temporarily in browser session storage. Local preferences and
+and up to 100 file links explicitly saved in a same-site project are kept
+in browser session storage. Use Clear in the popup to discard a project.
+Playlist preview sends the selected playlist ID to YouTube via the optional
+local yt-dlp executable. It does not import browser login data. Local preferences and
 the latest error message can persist across sessions.
 
 The desktop application connects directly to the website that

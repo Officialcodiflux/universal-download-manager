@@ -26,3 +26,10 @@ test('network backoff stops after six retries and excludes permanent errors',()=
   assert.equal(networkBackoff({code:'EACCES'},0),0);
   assert.equal(networkBackoff({code:'ENETDOWN'},0),2000);
 });
+import {orderedParts} from '../core/ranges.mjs';
+test('reordered split ranges assemble by byte offset and reject gaps or overlap',()=>{
+  const parts=[{start:0,end:3},{start:8,end:11},{start:4,end:7}];
+  assert.deepEqual(orderedParts(parts,12),[0,2,1]);
+  for(const start of [3,5])assert.throws(()=>orderedParts([...parts.slice(0,2),{start,end:7}],12),/Gap or overlap/);
+  assert.throws(()=>orderedParts(parts,13),/Incomplete/);
+});

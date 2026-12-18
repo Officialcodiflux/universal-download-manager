@@ -51,3 +51,38 @@ test('HLS VOD downloads in parallel, resumes completed segments, and assembles e
   assert.equal(d.status, 'complete', d.error); assert.equal(d.filename, 'master.ts');
   assert.deepEqual(await fs.readFile(d.path), Buffer.concat(pieces)); assert.equal(d.duration, 30);
 });
+
+test('expired media refresh reuses matching segments and requires consent for changed media', async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'udm-refresh-'));
+  let first=0,denied=0;
+  const server=http.createServer((req,res)=>{
+    if (req.url.startsWith('/index.m3u8')) {
+      const start=req.url.endsWith('changed')?'new':'first';
+      return res.end('#EXTM3U\n#EXTINF:1,\n/'+start+'.ts\n#EXTINF:1,\n/second.ts\n#EXT-X-ENDLIST');
+    }
+    if(req.url==='/first.ts'){first++;return res.end('A');}
+    if(!denied++){res.writeHead(403);return res.end();}
+    res.end('B');
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const engine=await new DownloadEngine({dataDirectory:root,downloadDirectory:path.join(root,'out'),tickMs:20}).init();
+  t.after(async()=>{await engine.close();server.closeAllConnections();server.close();await fs.rm(root,{recursive:true,force:true});});
+  await engine.updateSettings({connections:1});
+  const url='http://127.0.0.1:'+server.address().port+'/index.m3u8?token=';
+  const [id]=await engine.add({url:url+'old-secret'});
+  const d=engine.downloads[0];
+  async function finish(){
+    for(let n=0;engine.jobs.has(id)&&n<500;n++) await delay(10);
+    assert.ok(!engine.jobs.has(id));
+  }
+  await finish();
+  assert.equal(d.status,'error');assert.match(d.error,/Refresh/);
+  assert.doesNotMatch(await fs.readFile(engine.statePath,'utf8'),/old-secret|first\.ts/);
+  await assert.rejects(engine.refreshAddress(id,url.replace('m3u8','mpd')),/same type/);
+  await engine.refreshAddress(id,url+'changed');await finish();
+  assert.ok(d.restartRequired);assert.equal(d.segments[0].done,true);
+  await engine.refreshAddress(id,url+'fresh');await finish();
+  assert.equal(d.status,'complete',d.error);
+  assert.equal(first,1);
+  assert.equal(await fs.readFile(d.path,'utf8'),'AB');
+});

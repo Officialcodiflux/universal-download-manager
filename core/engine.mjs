@@ -3,7 +3,7 @@ import { queueName } from './queues.mjs';
 import { EventEmitter } from 'node:events';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { checkSpace, rangePlan, runPool } from './ranges.mjs';
+import { checkSpace, orderedParts, rangePlan, runPool } from './ranges.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { validUrl, cleanHeaders, request, probe, transientStatus, retryAfter } from './http.mjs';
@@ -124,7 +124,7 @@ export class DownloadEngine extends EventEmitter {
     const content = JSON.stringify({ version: 1, settings: this.settings, downloads: this.downloads.map(forHistory) }, null, 2);
     this.persistChain = this.persistChain.catch(() => {}).then(async () => {
       const temp = `${this.statePath}.tmp`;
-      await fs.writeFile(temp, content, { mode: 0o600 });
+      await fs.writeFile(temp, content, { mode: 0o600, flush: true });
       await fs.rename(temp, this.statePath);
     });
     return this.persistChain;
@@ -258,8 +258,10 @@ export class DownloadEngine extends EventEmitter {
     const d = this.downloads.find(item=>item.id===id);
     if (!d || d.handoff || d.needsReview || this.jobs.has(id) || !['paused','error'].includes(d.status))
       throw new Error('Pause this file before replacing its address.');
-    if (d.kind || d.audioUrl || d.youtubeFormat || d.sabr) throw new Error('Re-select streaming media in your browser.');
+    if ((d.kind && !['hls','dash'].includes(d.kind)) || d.audioUrl || d.separateAudio || d.youtubeFormat || d.sabr) throw new Error('Re-select streaming media in your browser.');
     const url = validUrl(address.trim());
+    if (d.kind && !new URL(url).pathname.toLowerCase().endsWith(d.kind==='dash'?'.mpd':'.m3u8'))
+      throw new Error('Choose a replacement manifest of the same type.');
     // Replacement URLs never inherit credentials. Recheck the representation
     // on the next probe even when the new link looks like the old one.
     d.url = url;
@@ -337,7 +339,9 @@ export class DownloadEngine extends EventEmitter {
           try { await this.persist(); } catch (error) { d.status = 'error'; d.error = `History checkpoint failed: ${error.message}`; }
           this.jobs.delete(d.id); this.fileRates.delete(d.id);
           if (![...this.jobs.values()].some(job=>job.queue===d.queue)) this.queueRates.delete(d.queue);
-          if (!this.jobs.size) this.rateNext = 0; this.changed(); this.tick();
+          if (!this.jobs.size) this.rateNext = 0;
+          this.changed(); this.tick();
+          if (d.status==='complete') this.emit('settled',d.queue);
         });
       }
     }
@@ -430,6 +434,7 @@ export class DownloadEngine extends EventEmitter {
       d.segments = d.pooled ? rangePlan(info.total,count) : Array.from({ length: count }, (_, i) => ({ start: info.total === null ? 0 : Math.floor(info.total * i / count),
         end: info.total === null ? null : Math.floor(info.total * (i + 1) / count) - 1, downloaded: 0 }));
     }
+    if (d.pooled) orderedParts(d.segments,info.total);
     for (let i = 0; i < d.segments.length; i++) {
       let size = 0;
       try { size = (await fs.stat(path.join(dir, `${i}.part`))).size; } catch (e) { if (e.code !== 'ENOENT') throw e; }
@@ -454,7 +459,7 @@ export class DownloadEngine extends EventEmitter {
             result.fallbackResponse?.destroy();
             throw Object.assign(failure('Server stopped supporting ranges.'),{unranged:true});
           }
-        },limit=>{d.connections=limit;this.originConnectionLimits.set(origin,limit);});
+        },limit=>{d.connections=limit;this.originConnectionLimits.set(origin,limit);},()=>this.persist());
       } catch (error) {
         if (!error.unranged) throw error;
         if (resuming) {
@@ -465,7 +470,8 @@ export class DownloadEngine extends EventEmitter {
         d.pooled=false;
         await this.downloadUnranged(d,dir,headers,signal,null,d.url);
       } finally { clearInterval(progress); }
-      return this.assemble(d,dir,signal);
+      const files=d.pooled ? orderedParts(d.segments,d.total).map(i=>path.join(dir,i+".part")) : undefined;
+      return this.assemble(d,dir,signal,files);
     }
     const workerControllers = d.segments.map(() => new AbortController());
     const successfulRanges = new Set();
@@ -664,15 +670,22 @@ export class DownloadEngine extends EventEmitter {
     this.emit('complete', { ...d });
   }
   async runHls(d, headers, signal, dash=false) {
+    d.kind = dash?'dash':'hls';
     const plan = await (dash ? resolveDash : resolveHls)(d.url, headers, signal);
     if (!dash && d.audioUrl) plan.audio = await resolveHls(d.audioUrl, scopedHeaders(headers, d.url, d.audioUrl), signal);
     const videoCount = plan.urls.length;
     if (plan.audio) { plan.urls.push(...plan.audio.urls); plan.identity += ':' + plan.audio.identity; plan.extension = '.mp4'; }
     const dir = path.join(this.partsDirectory, d.id);
-    if (d.playlistIdentity !== plan.identity) {
+    if (d.playlistIdentity !== plan.identity || d.restartApproved) {
+      if (!d.restartApproved && d.segments.some(s=>s.done || s.downloaded>0)) {
+        d.restartRequired=true;
+        d.notice='Media segments changed. Your partial files are intact. Refresh the manifest or restart from zero.';
+        throw failure(d.notice);
+      }
       await fs.rm(dir, { recursive: true, force: true }); d.segments = [];
     }
     await fs.mkdir(dir, { recursive: true });
+    d.refreshed=false; d.restartRequired=false; d.restartApproved=false;
     d.playlistIdentity = plan.identity; d.duration = plan.duration; d.resumable = true; d.kind = dash?'dash':'hls';
     if (!d.explicitFilename && !d.hlsFilenameResolved) { d.filename = safeFilename(d.filename.replace(/\.(m3u8|mpd)$/i, '') + plan.extension); d.hlsFilenameResolved = true; }
     if (!d.explicitCategory) d.category = 'Video';
@@ -699,6 +712,8 @@ export class DownloadEngine extends EventEmitter {
           const out = await fs.open(temp, 'w'); let response;
           try {
             response = await request(segment.url, { headers: scopedHeaders(headers, plan.source, segment.url), signal: groupSignal });
+            if ([401,403,410].includes(response.statusCode))
+              throw failure('Access expired or denied. Refresh the manifest with an authorized link.');
             rejectLoginPage(d,response);
             if (response.statusCode !== 200) throw new Error(`Media segment returned HTTP ${response.statusCode}.`);
             const expected = Number(response.headers['content-length']);
@@ -709,7 +724,7 @@ export class DownloadEngine extends EventEmitter {
             await this.persist(); break;
           } catch (error) {
             await out.close();
-            if (groupSignal.aborted || attempt === 3) throw error;
+            if (groupSignal.aborted || error.retryable===false || attempt === 3) throw error;
             await delay(250 * 2 ** attempt, undefined, { signal: groupSignal });
           } finally { response?.destroy(); }
         }

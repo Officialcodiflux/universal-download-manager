@@ -16,3 +16,7 @@ button{background:#176645;color:white;border:0;padding:8px 12px;border-radius:5p
 button:disabled{opacity:.55}
 #status{color:#395d4c}
 label[hidden]{display:none} #filter{width:100%;margin-top:9px;padding:6px;border:1px solid #a8b9b2;border-radius:4px}
+.project-buttons{display:flex;gap:5px}
+.project-buttons button{font-size:12px;width:auto;flex:auto;padding:6px}
+#clear-project{background:#525f5a}
+#limit{width:58px}

@@ -18,42 +18,85 @@ async function init() {
     if (site.checked) hosts.add(host); else hosts.delete(host);
     await api.storage.local.set({browserSites:[...hosts]});
   };
-  const {urls} = await api.runtime.sendMessage({action:'previewLinks',tabId:tab.id});
-  if (!urls?.length) return report(settings.lastError || 'No direct files found on this page.');
-  const boxes = [];
-  const update = () => {
-    const visible = boxes.filter(box=>!box.parentElement.hidden);
-    const count = visible.filter(box=>box.checked).length;
-    all.checked = count>0 && count === visible.length;
-    all.indeterminate = count > 0 && !all.checked;
-    queue.disabled = !count;
-    queue.textContent = 'Queue selected (' + count + ')';
-  };
-  for (const url of urls) {
-    const target = new URL(url);
-    const label = document.createElement('label'), box = document.createElement('input');
-    box.type = 'checkbox';
-    box.onchange = update;
-    boxes.push(box);
-    label.append(box, target.hostname + ' / ' + (target.pathname==='/watch' ? target.searchParams.get('v') : target.pathname.split('/').pop()));
-    byId('files').append(label);
+  const origin=new URL(tab.url).origin;
+  if (/(^|\.)(?:(?:takeout|drive|drive\.usercontent|accounts)\.google\.com|googleusercontent\.com)$/i.test(host.replace(/\.$/,'')))
+    return report('Use your browser for Google account downloads.');
+  const key='udmProject';
+  const session=api.storage.session;
+  const saved=session && (await session.get(key))[key];
+  const project=saved || {origin,urls:[]};
+  const sameSite=project.origin===origin;
+  const {urls:page=[]}=await api.runtime.sendMessage({action:'previewLinks',tabId:tab.id}).catch(()=>({}));
+  const save=byId('save-project'), view=byId('view-project'), clear=byId('clear-project');
+  const filter=byId('filter'), limit=byId('limit'), files=byId('files');
+  let showing=sameSite && !page.length && !!project.urls.length;
+  let boxes=[], busy=false;
+  const visible=()=>boxes.filter(box=>!box.parentElement.hidden);
+  const chosen=()=>visible().filter(box=>box.checked).map(box=>box.value);
+  const max=()=>limit.checkValidity() && Number.isInteger(limit.valueAsNumber)?limit.valueAsNumber:0;
+  function update(){
+    const count=chosen().length;
+    all.checked=count>0 && count===Math.min(visible().length,max());
+    all.indeterminate=count>0 && !all.checked;
+    queue.disabled=busy || !count || count>max();
+    queue.textContent=count>max()?'Select at most '+max()+' files':'Queue selected ('+count+')';
+    save.disabled=queue.disabled || showing || !sameSite;
+    view.disabled=busy || !sameSite || !project.urls.length;
+    view.textContent=showing?'View page':'View project';
+    clear.disabled=busy || !project.urls.length;
+    byId('project-summary').textContent=sameSite?'This site · '+project.urls.length+'/100 saved for this session':'Project open on '+new URL(project.origin).hostname+'. Clear it to switch sites.';
   }
-  byId('filter').oninput=event=>{
-    for (const box of boxes) box.parentElement.hidden=!box.parentElement.textContent.toLowerCase().includes(event.target.value.toLowerCase());
+  function render(){
+    filter.value='';files.replaceChildren();
+    boxes=(showing?project.urls:page).map(url=>{
+      const target=new URL(url),label=document.createElement('label'),box=document.createElement('input');
+      box.type='checkbox';box.value=url;box.onchange=update;
+      label.append(box,target.hostname+(target.pathname==='/watch'?' / '+target.searchParams.get('v'):target.pathname));
+      files.append(label);return box;
+    });
+    byId('links').hidden=!boxes.length && !project.urls.length;
+    byId('project-controls').hidden=!session;
+    report(!boxes.length?settings.lastError || 'No direct files on this page.':
+      showing?'Saved project. Selected files enter UDM paused.':'Select files here or save selections across pages on this site.');
+    update();
+  }
+  save.onclick=async()=>{
+    const urls=chosen();
+    if (!sameSite || urls.length>max() || !urls.length || busy) return;
+    if (urls.some(value=>{
+      const u=new URL(value);
+      return u.origin!==origin || u.search || u.hash || value.length>2048;
+    })) return report('Only simple links on this site can be saved. Queue other links directly.');
+    const merged=[...new Set([...project.urls,...urls])];
+    if (merged.length>100) return report('Project full. Choose fewer files or clear the project.');
+    busy=true;update();
+    try {await session.set({[key]:{origin,urls:merged}});project.urls=merged;report('Saved. Open another page on this site to add files.');}
+    catch {report('Could not save this selection.');}
+    finally {busy=false;update();}
+  };
+  view.onclick=()=>{showing=!showing;render();};
+  clear.onclick=async()=>{
+    if (busy) return;
+    await session.remove(key);location.reload();
+  };
+  filter.oninput=()=>{
+    for(const box of boxes)box.parentElement.hidden=!box.parentElement.textContent.toLowerCase().includes(filter.value.toLowerCase());
     update();
   };
-  all.onchange = () => { for (const box of boxes) if(!box.parentElement.hidden) box.checked = all.checked; update(); };
-  queue.onclick = async () => {
-    const chosen = urls.filter((_,i)=>boxes[i].checked && !boxes[i].parentElement.hidden);
-    queue.disabled = true;
+  limit.oninput=update;
+  all.onchange=()=>{visible().forEach((box,i)=>box.checked=all.checked && i<max());update();};
+  queue.onclick=async()=>{
+    const urls=chosen();
+    if (busy || !urls.length || urls.length>max()) return;
+    busy=true;update();
     try {
-      const result = await api.runtime.sendMessage({action:'queueLinks',urls:chosen});
+      const result=await api.runtime.sendMessage({action:'queueLinks',urls});
       if (!result?.ok) throw Error();
-      byId('links').hidden = true;
-      report(chosen.length + ' added. Start the queue in UDM.');
-    } catch { report('Check UDM and the browser connection, then try again.'); update(); }
+      byId('links').hidden=true;
+      report(urls.length+' added. Start the queue in UDM.');
+    } catch {report('Check UDM and the browser connection, then try again.');}
+    finally {busy=false;update();}
   };
-  byId('links').hidden = false;
-  report(urls.some(url=>url.includes('youtube.com/watch?'))?'Loaded playlist entries only. Requires the optional yt-dlp tool.':'Up to 100 direct links. Files are added paused.');
+  render();
 }
 init().catch(()=>report('Reload the page to check for file links.'));

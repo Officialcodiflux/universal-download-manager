@@ -103,3 +103,35 @@ export async function downloadYoutube({url,formatKey,directory,signal,onProgress
   const stat=await fs.stat(output);if(!stat.size)throw new Error('YouTube returned an empty file.');
   return {output,size:stat.size,choice};
 }
+
+export async function playlistEntries(input,resolve=run) {
+  let u;
+  try {u=new URL(input);} catch {}
+  const id=u?.searchParams.get('list');
+  if (!u || u.protocol!=='https:' || u.port || u.username || u.password ||
+      !['youtube.com','www.youtube.com','m.youtube.com'].includes(u.hostname) ||
+      !['/playlist','/watch'].includes(u.pathname) || !/^[\w-]{8,100}$/.test(id||''))
+    throw Error('Paste one public YouTube playlist link in the URL field.');
+  const url='https://www.youtube.com/playlist?list='+id;
+  if (active>=2 || Date.now()<rateLimitUntil) throw Error('Please wait before checking another playlist.');
+  active++;
+  try {
+    const raw=await resolve(['--yes-playlist','--flat-playlist','--playlist-end','501','--skip-download','--dump-single-json',url],{timeout:90000});
+    const {entries}=JSON.parse(raw);
+    if (!Array.isArray(entries)) throw Error('The playlist could not be read.');
+    const unique=new Map();
+    for (const entry of entries.slice(0,500)) {
+      if (!entry || entry.is_live || ['is_live','is_upcoming'].includes(entry.live_status) ||
+          (entry.availability && !['public','unlisted'].includes(entry.availability)) ||
+          entry.has_drm || !/^[\w-]{11}$/.test(entry.id||'') || /^\[(private|deleted) video\]$/i.test(entry.title)) continue;
+      const link='https://www.youtube.com/watch?v='+entry.id;
+      unique.set(link,{url:link,title:String(entry.title||entry.id).slice(0,180)});
+    }
+    if (!unique.size) throw Error('No available videos were found in this playlist.');
+    return {items:[...unique.values()],limited:entries.length>500};
+  } catch(error) {
+    if (error.code==='ENOENT') throw Error('Playlist preview requires the optional yt-dlp tool.');
+    if (error.code==='YOUTUBE_RATE_LIMIT') rateLimitUntil=Date.now()+120000;
+    throw error;
+  } finally { active--; }
+}

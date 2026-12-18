@@ -14,6 +14,11 @@
     <label><input type="checkbox" id="auto" disabled> Send supported downloads to UDM</label>
     <label><input type="checkbox" id="site" disabled> Keep downloads in the browser on <strong id="host">this site</strong></label>
     <section hidden id="links">
+      <div id="project-controls" hidden>
+        <p id="project-summary"></p>
+        <div class="project-buttons"><button id="save-project">Save selected</button><button id="view-project">View project</button><button id="clear-project">Clear</button></div>
+      </div>
+      <label>Batch limit <input type="number" id="limit" min="1" max="100" value="100"></label>
       <input id="filter" type="search" placeholder="Filter by name, host or extension" aria-label="Filter direct links">
       <label><input type="checkbox" id="all"> Select visible files</label>
       <div id="files"></div>

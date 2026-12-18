@@ -60,6 +60,8 @@ async function enqueue(item, tabId) {
   }
   const url = httpUrl(sabr?.serverAbrStreamingUrl||item.url);
   if (!url) throw new Error('Only direct HTTP and HTTPS links are supported.');
+  if ([url,httpUrl(item.audioUrl),httpUrl(item.referer)].filter(Boolean).some(googlePrivate))
+    throw new Error('Use the browser for Google account downloads.');
   if (item.unsupported) throw new Error(item.reason || 'Unsupported media.');
   return nativeSend({action: 'download', url, youtubeFormat:item.youtubeFormat, sabr, startNow:item.startNow===true, audioUrl:httpUrl(item.audioUrl)||undefined, outputFormat:item.outputFormat, filename: item.filename, referer: safeReferer(item.referer,url)});
 }
@@ -83,7 +85,7 @@ async function remember(tabId, items) {
     const prior = map[tabId] || [];
     for (const item of items.slice(0, 100)) {
       const url = httpUrl(item.url);
-      if (!url || isFragment(url)) continue;
+      if (!url || googlePrivate(url) || isFragment(url)) continue;
       const value={url, mime: String(item.mime || '').slice(0, 100), title: String(item.title || '').slice(0, 180), quality:String(item.quality||'').slice(0,40),bitrate:Number(item.bitrate)||0,format:String(item.format||'').slice(0,20),separateAudio:!!item.separateAudio,reason:String(item.reason||'').slice(0,180),unsupported: !!item.unsupported};
       if (isDash(url,item.mime)) value.format='DASH';
       value.language=String(item.language||'').slice(0,24);
@@ -118,13 +120,16 @@ function candidate(item,url) {
     .find(name=>name.length<=255 && !/[\x00-\x1f<>:"|?*]/.test(name) && AUTO_CATCH_FILE.test(name));
   if (filename || AUTO_CATCH_FILE.test(new URL(url).pathname) || DOWNLOAD_TYPE.test(item.mime || hint.mime)) return {filename};
 }
+function googlePrivate(url) {
+  return /(^|\.)(?:(?:takeout|drive|drive\.usercontent|accounts)\.google\.com|googleusercontent\.com)$/i.test(new URL(url).hostname.replace(/\.$/,''));
+}
 function privateSource(url) {
-  const u = new URL(url);
-  return /(^|\.)(?:takeout\.google\.com|drive\.google\.com|drive\.usercontent\.google\.com|accounts\.google\.com)$/i.test(u.hostname)
-    || [...u.searchParams.keys()].some(key=>/^(?:token|signature|sig|access_token|auth|x-amz-signature|x-goog-signature)$/i.test(key));
+  return googlePrivate(url) || [...new URL(url).searchParams.keys()].some(key=>
+    /^(?:token|access_token|auth|authkey|confirm|signature|sig|lsig|expires|policy|key-pair-id|resourcekey|x-amz-.+|x-goog-.+)$/i.test(key));
 }
 api.webRequest.onHeadersReceived.addListener(details => {
   const mime = details.responseHeaders?.find(h => h.name.toLowerCase() === 'content-type')?.value || '';
+  if (details.incognito || googlePrivate(details.url)) return;
   fileHint(details,mime);
   const captured=globalThis.youtubeMedia?.mediaUrl(details.url);
   if(captured && details.tabId>=0 && [200,206].includes(details.statusCode) && /^(video|audio)\//i.test(mime)) {

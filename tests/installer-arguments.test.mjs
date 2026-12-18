@@ -48,3 +48,38 @@ test('installer launch reads real child results and preserves spaced owner paths
   // Prove the regression harness rejects the exact original quoting defect.
   await assert.rejects(run(executable,['"/owner=C:\\Program Files\\UDM"'],{windowsVerbatimArguments:true,windowsHide:true,timeout:5000}),error=>error.code===2);
 });
+
+// Only use a disposable hosted Windows runner. /S skips the optional browser
+// registration page and helper. Developer machines never install the package.
+if (process.platform==='win32' && process.env.GITHUB_ACTIONS==='true' &&
+    process.env.RUNNER_ENVIRONMENT==='github-hosted' && process.env.UDM_REQUIRE_NSIS==='1') {
+  test('fresh user install and Chromium submission contain the same extension', {timeout:180000},async t=>{
+    const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'udm-package-'));
+    const install=path.join(tmp,'Clean profile','UDM');
+    const setup=path.join(root,'release','UDM-Setup.exe');
+    const installed=path.join(install,'resources','browser','extension');
+    const unpacked=path.join(tmp,'submission');
+    const source=path.join(root,'extension');
+    const manifest=JSON.parse(await fs.readFile(path.join(source,'manifest.json'),'utf8'));
+    // NSIS requires an unquoted destination as the final argument.
+    await run(setup,['/S','/D='+install],{windowsVerbatimArguments:true,windowsHide:true,timeout:90000});
+    await fs.access(path.join(install,'UDM.exe'));
+    t.after(async()=>{
+      const uninstaller=path.join(install,'Uninstall UDM.exe');
+      await run(uninstaller,['/S'],{windowsHide:true,timeout:45000});
+    });
+    await run('powershell.exe',['-NoProfile','-NonInteractive','-File',path.join(root,'integration','package-extension.ps1')],{windowsHide:true,timeout:30000});
+    const zip=path.join(root,'release-extension','UDM-Extension-'+manifest.version+'.zip');
+    await fs.mkdir(unpacked);
+    await run('tar.exe',['-xf',zip,'-C',unpacked],{windowsHide:true,timeout:15000});
+    const files=async dir=>(await fs.readdir(dir,{recursive:true,withFileTypes:true}))
+      .filter(e=>e.isFile()).map(e=>path.relative(dir,path.join(e.parentPath,e.name))).sort();
+    const expected=(await files(source)).filter(name=>!name.endsWith('.test.cjs') && name!=='manifest.firefox.json');
+    assert.deepEqual(await files(unpacked),expected);
+    for (const name of expected) {
+      const original=await fs.readFile(path.join(source,name));
+      assert.deepEqual(await fs.readFile(path.join(installed,name)),original,name);
+      assert.deepEqual(await fs.readFile(path.join(unpacked,name)),original,name);
+    }
+  });
+}

@@ -8,7 +8,9 @@ import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import { DownloadEngine } from '../core/engine.mjs';
 
-const size = 32*1024*1024 + 43;
+const shaped=process.env.UDM_SIMULATE_100==='1';
+const size=(shaped?64:32)*1024*1024+43;
+let nextWrite=0;
 const data=Buffer.alloc(size);
 for (let i=0;i<size;i++) data[i]=i%251;
 const digest = bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -21,8 +23,13 @@ const origin = createServer(async(req,res)=>{
   if (req.method==='HEAD') return res.end();
   res.writeHead(206,{'Content-Range':'bytes '+start+'-'+end+'/'+size});
   for (let offset=start;offset<=end && !res.destroyed;offset+=65536) {
-    res.write(data.subarray(offset,Math.min(end+1,offset+65536)));
-    await wait(start===0?6:1);
+    const block=data.subarray(offset,Math.min(end+1,offset+65536));
+    if(shaped) {
+      nextWrite=Math.max(nextWrite,performance.now())+block.length/12500;
+      await wait(Math.max(0,nextWrite-performance.now()));
+    }
+    res.write(block);
+    if(!shaped)await wait(start===0?6:1);
   }
   res.end();
 });

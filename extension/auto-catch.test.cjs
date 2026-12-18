@@ -97,3 +97,15 @@ test('HTML, POST and site exclusions preserve the browser copy',async()=>{
   const h=harness({settings:{browserSites:['example.org']}});
   await h.fire();assert.deepEqual(h.events,[]);
 });
+test('Google redirects and temporary storage links stay in the browser',async()=>{
+  for (const item of [
+    {referrer:'https://drive.google.com/file/d/example'},
+    {finalUrl:'https://download.googleusercontent.com/export.zip'},
+    {url:'https://drive.usercontent.google.com/download?id=1'},
+    {finalUrl:'https://cdn.example.org/file.zip?X-Goog-Credential=one-use'},
+    {url:'https://example.org/file.zip?resourcekey=temporary'}
+  ]) {
+    const h=harness();await h.fire(item);
+    assert.deepEqual(h.events,[]);assert.equal(h.requests.length,0);
+  }
+});
