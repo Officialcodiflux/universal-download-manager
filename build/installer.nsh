@@ -23,14 +23,14 @@ Function browserSetupPage
   ${IfNot} ${Errors}
     Abort
   ${EndIf}
-  !insertmacro MUI_HEADER_TEXT "Browser download buttons" "Add the published UDM extension."
+  !insertmacro MUI_HEADER_TEXT "Browser download buttons" "Optional browser integration."
   nsDialogs::Create 1018
   Pop $0
-  ${NSD_CreateLabel} 0 0 100% 42u "Setup installs the official UDM extension for Chrome, Edge and Brave. Windows asks for administrator permission once. Restart those browsers after setup. Browsers may show that a policy manages the extension; you can still disable or remove it on the browser extensions page."
+  ${NSD_CreateLabel} 0 0 100% 42u "Optional machine-wide browser policy requires administrator approval and can prevent users from removing the store extension. Leave unchecked to set up your own browser later from UDM."
   Pop $0
-  ${NSD_CreateCheckbox} 0 55u 100% 22u "Install the UDM extension in Chrome, Edge and Brave"
+  ${NSD_CreateCheckbox} 0 55u 100% 22u "Use browser policy for Chrome, Edge and Brave"
   Pop $browserSetupCheckbox
-  ${NSD_Check} $browserSetupCheckbox
+  ${NSD_Uncheck} $browserSetupCheckbox
   nsDialogs::Show
 FunctionEnd
 

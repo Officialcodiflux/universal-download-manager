@@ -4,10 +4,10 @@
 
 **Download Faster. Manage Everything.**
 
-Development branch — see [internal checks and remaining validation](docs/INTERNAL-VALIDATION.md).
-The installer linked below is the previous public build. Changes here include
-reviewed page links, named queues, CSV import, fresh direct URLs, optional SHA-256,
-a dark theme and selected static unencrypted DASH formats.
+[UDM 1.1.0 for Windows x64](https://github.com/Officialcodiflux/universal-download-manager/releases/tag/v1.1.0)
+adds named queues, CSV imports, address refresh, optional SHA-256 verification,
+a dark theme and static unencrypted DASH support.
+See [release notes and outstanding checks](docs/releases/1.1.0.md).
 
 A Windows download manager with a compact desktop interface and browser video
 buttons. Original open-source implementation; not affiliated with Internet
@@ -25,8 +25,8 @@ Windows installer with Start-menu and
 desktop shortcuts. No GitHub account, Node.js, or developer tools are needed for
 the desktop app.
 
-The installer is currently unsigned. Browser video buttons require
-one manual "Load unpacked" setup; browser-store listings are not available.
+The installer is unsigned. Use the [matching extension ZIP](https://github.com/Officialcodiflux/universal-download-manager/releases/download/v1.1.0/UDM-Extension-1.1.0.zip)
+for the latest browser controls. The Chrome Web Store version can differ.
 
 ## Features
 

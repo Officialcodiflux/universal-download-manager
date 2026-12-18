@@ -1,6 +1,6 @@
 # Development branch validation
 
-This branch is for internal testing. Keep the public release and version unchanged while the remaining checks are open.
+For the release scope and pending live checks, see [the 1.1.0 notes](releases/1.1.0.md).
 
 ## Local checks
 

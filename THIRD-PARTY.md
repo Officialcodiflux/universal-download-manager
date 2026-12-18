@@ -1,18 +1,24 @@
-# Third-party media component
+# Media components in the Windows 1.1.0 release
 
-This application uses ffmpeg-static 5.3.0 (GPL-3.0-or-later) to supply FFmpeg binary release b6.1.1. FFmpeg remains a separate executable invoked for local media assembly/conversion.
+UDM invokes FFmpeg as a separate program for local media assembly and conversion.
+The Windows release uses FFmpeg 8.0.1 and LAME 3.100, built from unmodified
+source for Windows x64. The build uses LGPL components and disables networking.
+The installer carries their license texts and FFmpeg configuration in the
+resources/licenses folder. The release asset UDM-Media-Source.tar contains
+both source archives, hashes, toolchain details and the build script.
+To rebuild, extract the tar in a new directory on Ubuntu 24.04, install the
+packages listed at the top of windows-media.sh and run bash windows-media.sh.
+The executable in out/ can replace the installed ffmpeg.exe in
+resources/app.asar.unpacked/node_modules/ffmpeg-static with UDM closed.
 
-Package source, license and binary provenance: https://github.com/eugeneware/ffmpeg-static
+- [FFmpeg source and license information](https://ffmpeg.org/legal.html)
+- [LAME project](https://lame.sourceforge.io/)
+- [ffmpeg-static 5.3.0](https://github.com/eugeneware/ffmpeg-static) supplies the
+  executable path. Its GPL-3.0-or-later wrapper source is attached as
+  ffmpeg-static-5.3.0.tgz. The development dependency installation downloads
+  a different executable which the release workflow replaces before packaging.
 
-Binary release and associated source/build information: https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1
-
-FFmpeg source and licensing: https://ffmpeg.org/download.html and https://ffmpeg.org/legal.html
-
-Bundled Electron and dependency license files retain their upstream notices. The
-installer includes FFmpeg's GPL text and build provenance under `resources/licenses`.
-Corresponding source/build material for this exact binary and its linked libraries
-must be prepared before a public binary release; upstream links here alone are not
-a completed redistribution audit. See docs/RELEASING.md.
+Electron and other dependencies retain their upstream notices.
 
 # YouTube SABR transport
 
@@ -20,12 +26,7 @@ The browser-capture download path uses `googlevideo` 5.0.1, an MIT-licensed libr
 
 Source and license: https://github.com/LuanRT/GoogleVideo
 
-# YouTube extraction
+# Optional YouTube extraction
 
-The Windows build includes yt-dlp 2026.08.19 from its official GitHub release,
-SHA-256 `66674953fe251b89f4d08c5f0e35e0728679bd67ab3d7d05c0562af101dd3e7a`.
-Source: https://github.com/yt-dlp/yt-dlp/tree/2026.08.19 . The core is public domain;
-the Windows executable includes additional components under their own licenses.
-Full upstream notices are included in `vendor/LICENSE.txt` and
-`vendor/THIRD_PARTY_LICENSES.txt`, copied to the packaged `resources/tools` folder.
-This is an independent extractor, not recovered IDM implementation code.
+The release excludes the [yt-dlp executable](https://github.com/yt-dlp/yt-dlp).
+The notices under vendor refer to optional upstream components.

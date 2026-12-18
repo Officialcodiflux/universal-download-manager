@@ -18,66 +18,25 @@ Run the installer and follow the wizard. Launch **UDM** from the
 Start menu. Keep the app installed at its chosen location so browser integration
 can find it.
 
-## Install the published extension (Chrome / Edge / Brave)
+## Browser setup
 
-In the installer, leave **Set up Chrome and Edge download buttons** checked to
-request the published extension automatically. Approve Windows' administrator
-permission prompt for browser setup. Declining it still installs the app normally.
-Close and reopen your browser after installation, then accept its extension
-confirmation. The browser decides when to show that confirmation; managed-browser
-policies or an earlier removal of the extension may prevent automatic setup.
-UDM never opens a store page automatically on startup.
-When you finish an installation with browser setup selected, the app opens its
-Browser integration window so you can see what still needs your approval.
+For version 1.1.0, download UDM-Extension-1.1.0.zip from the same GitHub release
+and extract it to a permanent folder. Avoid enabling two copies of UDM at once.
+The [Chrome Web Store listing](https://chromewebstore.google.com/detail/lpkacmofednpbgfiogbkbiifknnljiob)
+can have an older version. The optional installer policy affects all users,
+requires administrator privileges and can prevent removal in the browser.
+Leave it unchecked for manual setup.
 
-If a browser says **Enable extension**, it has downloaded the extension but needs
-your approval. Open that browser's **Action required** menu and enable **UDM - Universal
-Download Manager**. If the prompt is missing, open its Extensions page and
-enable the extension there. A **Reinstall needed** status means the extension was
-previously removed in that browser profile: click **Reinstall extension** in the
-app, then **Add to Chrome** (or the equivalent button) in the store. Browser
-security prevents the installer from undoing a previous removal automatically.
-
-This requests installation through the browser's external-extension registration,
-not through a force-install policy. You can still disable or remove the extension.
-Chrome and Edge have documented support for this mechanism. Brave currently shares
-Chrome's registration mechanism, but its actual prompt must be verified separately.
-The final app uninstall removes registrations created by these installers once no
-other registered UDM installation needs them; Windows requests
-administrator permission for that cleanup too.
-
-To install manually or retry setup, open **Browser integration**, choose
-your browser, and click **Install browser extension**. Confirm the installation
-in that browser. Keep UDM running, click **Refresh** in browser
-integration, and refresh the video page. No Developer mode, folder picker, or
-extension ID is needed for this published extension.
-
-## Manual extension setup (Opera / development builds)
-
-The browser extension adds **Download this video** buttons to supported web
-videos. It is included with the installed application; you do not need to download
-a separate ZIP or visit GitHub again. This fallback is for Opera or development
-builds; Chrome, Edge and Brave users should use the published extension above:
-
-1. The app shows **Browser integration** on first launch. You can also open it
-   from the toolbar later.
-2. Choose the card for **Chrome**, **Edge**, **Brave**, or **Opera**. The card
-   shows whether that browser is installed, needs setup, or is connected.
-3. In that browser's guide, click **Copy path**. This copies the location of the
-   extension that came with the app. It is **not** the folder where your
-   downloaded videos will be saved. Then click **Open Browser extensions**.
-   Your browser opens its **Extensions** page. If the button cannot find your
-   browser, type `chrome://extensions`, `edge://extensions`,
-   `brave://extensions`, or `opera://extensions` in that browser's address bar,
-   then press **Enter**.
+1. Open UDM and select **Browser Integration**.
+2. Select your browser. Use the extracted folder for the next steps.
+3. Open `chrome://extensions`, `edge://extensions`, `brave://extensions`
+   or `opera://extensions` in your browser.
 4. On the browser's Extensions page, switch on **Developer mode**. In Chrome it
    is usually at the upper right. In Edge, check the left sidebar; expand the menu
    if the sidebar is hidden.
 5. Click **Load unpacked** on the Extensions page. This opens a **Windows folder
    selection window**. The following step happens in that new window.
-6. Press **Ctrl+L** to select the folder window's address bar at the top. Press
-   **Ctrl+V** to paste the extension folder path copied in step 2, then press
-   **Enter**. Do not paste into the browser's web address bar or the Search box.
+6. Choose the extracted folder from step 2. It must contain manifest.json.
 7. Click **Select Folder** (some versions say **Select**) at the bottom of that
    Windows window. Choose the **extension folder itself**, not a file inside it
    and not its `icons` subfolder.
@@ -92,8 +51,7 @@ builds; Chrome, Edge and Brave users should use the published extension above:
 
 ### Which folder should I choose?
 
-The exact location for your computer is displayed as **Extension folder** in the
-selected browser's guide. A normal installed copy uses:
+If the manual guide offers the bundled extension, a normal installed copy uses:
 
 `C:\Users\YOUR-WINDOWS-USERNAME\.udm\BrowserIntegration\extension`
 

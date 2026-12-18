@@ -7,7 +7,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import ffmpeg from 'ffmpeg-static';
+import defaultFfmpeg from 'ffmpeg-static';
+const ffmpeg=process.env.UDM_FIXTURE_FFMPEG || defaultFfmpeg;
 import { DownloadEngine } from '../core/engine.mjs';
 
 test('direct adaptive tracks download separately and complete as audible MP4',async t=>{

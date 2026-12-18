@@ -1,6 +1,6 @@
 {
   "name": "universal-download-manager",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "description": "A Windows download manager with segmented transfers and browser video capture",
   "main": "desktop/main.cjs",
   "private": true,
@@ -65,6 +65,10 @@
         "to": "licenses/ffmpeg-static-LICENSE.txt"
       },
       {
+        "from": "node_modules/ffmpeg-static/LAME-LICENSE.txt",
+        "to": "licenses/LAME-LICENSE.txt"
+      },
+      {
         "from": "node_modules/googlevideo/LICENSE",
         "to": "licenses/googlevideo-LICENSE.txt"
       },
@@ -72,7 +76,6 @@
         "from": "vendor",
         "to": "tools",
         "filter": [
-          "yt-dlp.exe",
           "*.txt"
         ]
       },
