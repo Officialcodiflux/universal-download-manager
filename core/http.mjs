@@ -96,7 +96,15 @@ export function retryAfter(value, now = Date.now()) {
 
 async function requestWithRetry(url, options) {
   for (let attempt = 0; attempt < 4; attempt++) {
-    const response = await request(url, options);
+    let response;
+    try { response=await request(url,options); }
+    catch (error) {
+      // Only metadata probes use this helper. Never retry a canceled probe
+      // or a permanent refusal, and never replay a request with a body.
+      if (options.signal?.aborted || attempt===3 || !['ECONNRESET','ETIMEDOUT','EPIPE'].includes(error.code)) throw error;
+      await delay(250 * 2 ** attempt,undefined,{signal:options.signal});
+      continue;
+    }
     if (!transientStatus(response.statusCode)) return response;
 
     const status = response.statusCode;

@@ -393,23 +393,26 @@ export class DownloadEngine extends EventEmitter {
     const global=this.settings.speedLimitKbps;
     const file=d?.fileSpeed;
     if (!speed && !global && !file) return;
-    const now=Date.now();
-    // Wait for the narrowest budget first. A slow file must not reserve
-    // global bandwidth several seconds ahead of unrelated downloads.
+    // Reserve time synchronously for all workers sharing a budget. Keep up
+    // to 50 ms of late-timer credit, so a coarse OS timer doesn't throw away
+    // the unused fraction of every time slice. Never bank long idle periods.
+    const reserve=(rate,next,set)=>{
+      const now=performance.now();
+      const when=next?Math.max(now-50,next):now;
+      set(when+bytes*1000/(rate*1024));
+      return when-now;
+    };
     if (file) {
-      const when=Math.max(now,this.fileRates.get(d.id)||0);
-      this.fileRates.set(d.id,when+bytes*1000/(file*1024));
-      if (when>now) await delay(when-now,undefined,{signal});
+      const ms=reserve(file,this.fileRates.get(d.id),next=>this.fileRates.set(d.id,next));
+      if (ms>=1) await delay(ms,undefined,{signal});
     }
     if (speed) {
-      const time=Date.now(), when=Math.max(time,this.queueRates.get(d.queue)||0);
-      this.queueRates.set(d.queue,when+bytes*1000/(speed*1024));
-      if (when>time) await delay(when-time,undefined,{signal});
+      const ms=reserve(speed,this.queueRates.get(d.queue),next=>this.queueRates.set(d.queue,next));
+      if (ms>=1) await delay(ms,undefined,{signal});
     }
     if (global) {
-      const time=Date.now(), when=Math.max(time,this.rateNext);
-      this.rateNext=when+bytes*1000/(global*1024);
-      if (when>time) await delay(when-time,undefined,{signal});
+      const ms=reserve(global,this.rateNext,next=>this.rateNext=next);
+      if (ms>=1) await delay(ms,undefined,{signal});
     }
   }
   async run(d, signal) {

@@ -1320,3 +1320,17 @@ test('handoff rejects signed redirect hops and Google account addresses before a
   assert.equal(privateHits,0);
   assert.equal(f.engine.downloads.length,0);
 });
+
+test('a metadata connection reset is retried before starting a file',async t=>{
+  let probes=0;
+  const f=await fixture(t,{intercept(req){
+    if(req.method==='HEAD' && ++probes===1){req.socket.destroy();return true;}
+    return false;
+  }});
+  await f.engine.add({url:f.url+'/file.bin'});
+  const [d]=f.engine.downloads;
+  await until(()=>['error','complete'].includes(d.status));
+  assert.equal(d.status,'complete',d.error);
+  assert.equal(probes,2);
+  assert.equal(digest(await fs.readFile(d.path)),digest(f.data));
+});

@@ -59,3 +59,17 @@ test('per-file limits do not change global preferences or another download',asyn
   assert.equal(e.settings.speedLimitKbps,0);
   await assert.rejects(e.fileLimit(id,-1));
 });
+
+test('late timer credit is shared and bounded after a long idle interval',async t=>{
+  const e=await fixture(t);
+  e.settings.speedLimitKbps=1024;
+  const signal=new AbortController().signal;
+  const d={id:'test',queue:'A'};
+  e.rateNext=performance.now()-5000;
+  const start=performance.now();
+  await e.throttle(128*1024,signal,d);
+  assert.ok(e.rateNext>=start+74 && e.rateNext<=performance.now()+76);
+  const due=e.rateNext;
+  await e.throttle(128*1024,signal,d);
+  assert.ok(performance.now()>=due-4);
+});

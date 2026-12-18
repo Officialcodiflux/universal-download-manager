@@ -40,7 +40,7 @@ async function trial(name,index) {
     if(hash.digest('hex')!==sha256.toLowerCase()) throw Error('Checksum mismatch.');
     const rate=d.downloaded/ms/1000;
     rates[name].push(rate);
-    console.log(JSON.stringify({name,trial:index,capKiBps:cap,bytes:d.downloaded,ms:Math.round(ms),MBps:+rate.toFixed(2),verified:true}));
+    console.log(JSON.stringify({name,trial:index,capKiBps:cap,bytes:d.downloaded,ms:Math.round(ms),ranges:d.segments.length,MBps:+rate.toFixed(2),verified:true}));
   } finally {
     await engine?.close();
     await rm(root,{recursive:true,force:true,maxRetries:5});
@@ -48,7 +48,15 @@ async function trial(name,index) {
 }
 for (let i=1;i<=3;i++){
   const names=Object.keys(builds);
-  for(const name of i%2?names.reverse():names) await trial(name,i);
+  for(const name of i%2?names.reverse():names) {
+    try {await trial(name,i);}
+    catch (error) {
+      if (!/socket hang up|ECONNRESET|ETIMEDOUT|EPIPE/i.test(error.message)) throw error;
+      console.warn(name+' trial '+i+' disconnected. Retrying this trial once after a pause.');
+      await sleep(3000);
+      await trial(name,i);
+    }
+  }
 }
 for (const name of Object.keys(builds))
   console.log(JSON.stringify({name,medianMBps:+rates[name].sort((a,b)=>a-b)[1].toFixed(2)}));
