@@ -1,40 +1,54 @@
-// Supply a stable HTTPS fixture and its independently known SHA-256.
+// The public fixture is treated as opaque bytes. Never extract or execute it.
 import {mkdtemp,rm} from 'node:fs/promises';
+import {createReadStream} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {DownloadEngine} from '../core/engine.mjs';
 import {temporary} from '../core/recovery.mjs';
 
-const [address,sha256]=process.argv.slice(2);
+const [address,sha256,mode]=process.argv.slice(2);
 let source;
 try {source=new URL(address);} catch {}
 if (!source || source.protocol!=='https:' || source.username || source.password ||
-    source.search || source.hash || temporary(address) || !/^[\da-f]{64}$/i.test(sha256||''))
-  throw Error('Usage: node benchmarks/line.mjs https://host/fixture.bin trusted-sha256');
-const rates=[];
-for(let trial=1;trial<=3;trial++){
+    source.search || source.hash || temporary(address) || !/^[\da-f]{64}$/i.test(sha256||'') ||
+    (mode && mode!=='--compare-capped'))
+  throw Error('Usage: node benchmarks/line.mjs https://host/fixture.bin trusted-sha256 [--compare-capped]');
+const builds={current:DownloadEngine};
+if(mode) builds.baseline=(await import('../baseline/core/engine.mjs')).DownloadEngine;
+const cap=mode?Math.floor(100000000/8/1024):0;
+const rates={current:[],baseline:[]};
+async function trial(name,index) {
   const root=await mkdtemp(join(tmpdir(),'udm-line-'));
   let engine;
   try {
-    engine=await new DownloadEngine({dataDirectory:root,downloadDirectory:root}).init();
-    await engine.updateSettings({connections:8});
+    engine=await new builds[name]({dataDirectory:root,downloadDirectory:root}).init();
+    await engine.updateSettings({connections:8,speedLimitKbps:cap});
     const start=performance.now();
-    await engine.add({url:source.href,sha256});
+    await engine.add({url:source.href});
     const [d]=engine.downloads;
     while(!['complete','error'].includes(d.status)) {
-      if (performance.now()-start>600000) throw Error('Trial timed out.');
-      await sleep(25);
+      if (performance.now()-start>180000) throw Error('Trial timed out.');
+      await sleep(20);
     }
     const ms=performance.now()-start;
-    if (d.status!=='complete') throw Error('Transfer or checksum verification failed.');
+    if (d.status!=='complete') throw Error('Transfer failed. '+d.error);
     if (d.downloaded<64*1024*1024) throw Error('Use a fixture of at least 64 MiB.');
+    const hash=createHash('sha256');
+    for await(const chunk of createReadStream(d.path)) hash.update(chunk);
+    if(hash.digest('hex')!==sha256.toLowerCase()) throw Error('Checksum mismatch.');
     const rate=d.downloaded/ms/1000;
-    rates.push(rate);
-    console.log({trial,bytes:d.downloaded,ms:Math.round(ms),MBps:+rate.toFixed(2)});
+    rates[name].push(rate);
+    console.log(JSON.stringify({name,trial:index,capKiBps:cap,bytes:d.downloaded,ms:Math.round(ms),MBps:+rate.toFixed(2),verified:true}));
   } finally {
     await engine?.close();
     await rm(root,{recursive:true,force:true,maxRetries:5});
   }
 }
-console.log({medianMBps:+rates.sort((a,b)=>a-b)[1].toFixed(2)});
+for (let i=1;i<=3;i++){
+  const names=Object.keys(builds);
+  for(const name of i%2?names.reverse():names) await trial(name,i);
+}
+for (const name of Object.keys(builds))
+  console.log(JSON.stringify({name,medianMBps:+rates[name].sort((a,b)=>a-b)[1].toFixed(2)}));

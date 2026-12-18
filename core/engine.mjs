@@ -102,12 +102,36 @@ export class DownloadEngine extends EventEmitter {
   }
   async init() {
     await fs.mkdir(this.partsDirectory, { recursive: true });
-    try {
-      const state = JSON.parse(await fs.readFile(this.statePath, 'utf8'));
+    const readState=async file=>{
+      const saved=JSON.parse(await fs.readFile(file,'utf8'));
+      if (!saved || !Array.isArray(saved.downloads) || !saved.settings) throw new Error('Invalid history.');
+      return saved;
+    };
+    let state,recovered=false;
+    try { state=await readState(this.statePath); }
+    catch (error) {
+      if (error.code && error.code!=='ENOENT') throw error;
+      try {
+        state=await readState(this.statePath+'.backup');
+        recovered=true;
+      } catch (fallback) {
+        if (error.code!=='ENOENT' || fallback.code!=='ENOENT')
+          throw new Error('Could not load download history. Both checkpoints must be inspected.');
+      }
+    }
+    if (state) {
       this.updateSettings(state.settings || {}, false);
       if (Array.isArray(state.settings?.queues)) this.settings.queues=state.settings.queues;
-      this.downloads = (state.downloads || []).map(d => ({ queue:"Default",priority:0,...d, handoff:undefined, status: TRANSIENT.has(d.status) ? 'paused' : d.status, speed: 0 }));
-    } catch (error) { if (error.code !== 'ENOENT') throw new Error(`Could not load download history: ${error.message}`); }
+      this.downloads=state.downloads.map(d=>{
+        const item={queue:'Default',priority:0,...d,handoff:undefined,speed:0};
+        if (TRANSIENT.has(item.status)) item.status='paused';
+        if (recovered && !['complete','cancelled'].includes(item.status)) {
+          item.status='paused';item.networkRetry=0;
+          item.notice='History recovered from a backup. Check this download before resuming.';
+        }
+        return item;
+      });
+    }
     this.timer = setInterval(() => this.tick(), this.tickMs);
     this.timer.unref();
     this.tick();
@@ -126,6 +150,17 @@ export class DownloadEngine extends EventEmitter {
       const temp = `${this.statePath}.tmp`;
       await fs.writeFile(temp, content, { mode: 0o600, flush: true });
       await fs.rename(temp, this.statePath);
+      // Mirror the same sanitized state, including removals. Never back up raw
+      // legacy history. If the previous mirror cannot be updated, discard it.
+      const backup=this.statePath+'.backup';
+      try {
+        await fs.writeFile(backup+'.tmp',content,{mode:0o600,flush:true});
+        await fs.rename(backup+'.tmp',backup);
+      } catch (error) {
+        await fs.rm(backup,{force:true});
+        await fs.rm(backup+'.tmp',{force:true});
+        throw error;
+      }
     });
     return this.persistChain;
   }

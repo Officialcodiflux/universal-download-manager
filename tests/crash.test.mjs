@@ -4,7 +4,7 @@ import {fork} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,truncate,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -39,10 +39,13 @@ test('an interrupted process resumes from disk and keeps manual pauses', {timeou
   await Promise.race([once(child,'message',{signal:AbortSignal.timeout(20000)}),once(child,'exit').then(()=>{throw Error('child stopped early');})]);
   const exited=once(child,'exit');child.kill('SIGKILL');await exited;
   resumed=true;
+  const history=join(root,"downloads.json");
+  await writeFile(history,"{");
   const e=await open(root);
   try {
     const [paused,d]=e.downloads;
     assert.ok(d.segments.length>19);assert.equal(paused.status,'paused');assert.equal(d.status,'paused');
+    await truncate(join(e.partsDirectory,d.id,"0.part"),128);
     e.settings.connections=1;
     await e.action(d.id,'resume');
     while(!['error','complete'].includes(d.status))await wait(10);

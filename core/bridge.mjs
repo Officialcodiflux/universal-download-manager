@@ -4,6 +4,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import {temporary} from './recovery.mjs';
 import {youtubeFormats} from './youtube.mjs';
 
 const { version } = createRequire(import.meta.url)('../package.json');
@@ -56,7 +57,7 @@ export async function startBridge(engine, { dataDirectory, port = 17843, onDownl
       // Browser callers cannot select filesystem destinations or arbitrary app actions.
       const payload = { url: body.url, youtubeFormat:body.youtubeFormat, sabr:body.sabr, startNow: body.startNow === true, audioUrl: body.audioUrl, outputFormat:body.outputFormat, urls: body.urls, filename: body.filename, referer: body.referer, headers: body.headers };
       if (req.url === '/queue') {
-        if (!Array.isArray(body.urls) || body.urls.length>100) throw new Error('Invalid link selection.');
+        if (!Array.isArray(body.urls) || body.urls.length>100 || body.urls.some(temporary)) throw new Error('Invalid link selection.');
         const ids=await engine.add({urls:body.urls,queueOnly:true});
         return answer(201,{ok:true,ids});
       }
@@ -64,7 +65,9 @@ export async function startBridge(engine, { dataDirectory, port = 17843, onDownl
         if (tickets.size >= 64 || typeof body.url !== 'string' || body.urls) throw new Error('Invalid or busy handoff.');
         // Leave authentication challenges and non-replayable endpoints in
         // the browser. Never forward session credentials during this probe.
-        const check=await request(body.url,{method:'HEAD',headers:cleanHeaders(),signal:AbortSignal.timeout(5000)});
+        if (temporary(body.referer)) throw new Error('Keep this transfer in the browser.');
+        const check=await request(body.url,{method:'HEAD',headers:cleanHeaders(),signal:AbortSignal.timeout(5000),
+          allowUrl:url=>!temporary(url)});
         check.destroy();
         if (![200,206].includes(check.statusCode) || /^(text\/html|application\/(?:xhtml\+xml|json))/i.test(check.headers['content-type']||''))
           throw new Error('Keep this transfer in the browser.');

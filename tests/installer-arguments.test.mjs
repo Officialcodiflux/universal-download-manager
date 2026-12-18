@@ -81,5 +81,9 @@ if (process.platform==='win32' && process.env.GITHUB_ACTIONS==='true' &&
       assert.deepEqual(await fs.readFile(path.join(installed,name)),original,name);
       assert.deepEqual(await fs.readFile(path.join(unpacked,name)),original,name);
     }
+    if (process.env.UDM_BROWSER_TEST==='1') {
+      const {checkInstalledBrowser}=await import('./windows-browser.mjs');
+      await checkInstalledBrowser(tmp,install);
+    }
   });
 }

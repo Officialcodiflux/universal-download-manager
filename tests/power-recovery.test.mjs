@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm,writeFile,truncate} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {DownloadEngine} from '../core/engine.mjs';
+
+test('a torn primary checkpoint recovers sanitized history without starting jobs',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'udm-torn-'));
+  const open=()=>new DownloadEngine({dataDirectory:dir,downloadDirectory:dir}).init();
+  let e=await open();
+  t.after(async()=>{await e.close();await rm(dir,{recursive:true,force:true});});
+  const path=e.statePath;
+  const [manual]=await e.add({url:'https://example.org/paused.zip',queueOnly:true});
+  await e.add({url:'https://example.org/scheduled.zip',scheduledAt:new Date(Date.now()+900000).toISOString()});
+  await e.add({url:'https://drive.google.com/uc?id=PRIVATE',queueOnly:true});
+  await e.close();
+  assert.doesNotMatch(await readFile(path+'.backup','utf8'),/PRIVATE/);
+  await truncate(path,32);
+  await writeFile(path+'.tmp','{"version":');
+  e=await open();
+  assert.deepEqual(e.downloads.map(d=>d.status),['paused','paused','paused']);
+  assert.ok(e.downloads[2].needsAddress);
+  assert.equal(e.jobs.size,0);
+  await e.action(manual,'remove');
+  await e.close();
+  assert.doesNotMatch(await readFile(path+'.backup','utf8'),/paused\.zip/);
+  await rm(path);
+  e=await open();
+  assert.equal(e.downloads.length,2);
+  await e.close();
+  await writeFile(path,'{');
+  await writeFile(path+'.backup','{');
+  await assert.rejects(open(),/history/);
+  assert.equal(await readFile(path,'utf8'),'{');
+});

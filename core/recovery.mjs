@@ -3,7 +3,7 @@ export function temporary(value) {
   if (!value) return false;
   const url = new URL(value);
   return /(^|\.)(?:googlevideo\.com|(?:takeout|drive|accounts|drive\.usercontent)\.google\.com|googleusercontent\.com)$/i.test(url.hostname.replace(/\.$/,'')) ||
-    [...url.searchParams.keys()].some(key=>/^(?:token|access_token|auth|authkey|confirm|signature|sig|lsig|expires|policy|key-pair-id|resourcekey|x-amz-.+|x-goog-.+)$/i.test(key));
+    [...url.searchParams.keys()].some(key=>/^(?:token|access_token|id_token|auth|authkey|confirm|signature|sig|lsig|expires|policy|key-pair-id|resourcekey|x-amz-.+|x-goog-.+)$/i.test(key));
 }
 
 export function forHistory(download) {

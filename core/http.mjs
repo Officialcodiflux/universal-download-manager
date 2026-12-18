@@ -19,8 +19,9 @@ export function cleanHeaders(input = {}) {
   return headers;
 }
 
-export async function request(url, { method = 'GET', headers = {}, signal, redirects = 0 } = {}) {
+export async function request(url, { method = 'GET', headers = {}, signal, redirects = 0, allowUrl } = {}) {
   url = validUrl(url);
+  if (allowUrl && !allowUrl(url)) throw new Error('Keep this transfer in the browser.');
   if (redirects > 10) throw new Error('Too many redirects.');
   const response = await new Promise((resolve, reject) => {
     const req = (url.startsWith('https:') ? https : http).request(url, { method, headers, signal }, resolve);
@@ -40,7 +41,7 @@ export async function request(url, { method = 'GET', headers = {}, signal, redir
       // disclose the originating page to a different origin during redirects.
       delete forwarded.referer;
     }
-    return request(target, { method, headers: forwarded, signal, redirects: redirects + 1 });
+    return request(target, { method, headers: forwarded, signal, allowUrl, redirects: redirects + 1 });
   }
   response.finalUrl = url;
   return response;

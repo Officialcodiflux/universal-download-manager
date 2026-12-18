@@ -26,7 +26,29 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run dist
+      - name: Install test browser
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[udm-qa]')
+        run: npx --no-install playwright install chromium --no-shell
       # The compiler is now present, so this regression must execute, not skip.
       - run: node --test tests/installer-arguments.test.mjs
         env:
           UDM_REQUIRE_NSIS: '1'
+          UDM_BROWSER_TEST: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[udm-qa]') && '1' || '0' }}
+
+  throughput:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[udm-qa]')
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 429b839217a544d8109cecea0b1c2ec04c2e9718
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --omit=dev --ignore-scripts
+      - run: node benchmarks/line.mjs https://registry.npmjs.org/@sparticuz/chromium/-/chromium-158.0.1.tgz 7501f4d7659320a25c86568246c2ca87f5517860fb4af0e165d67c2e940fb84e --compare-capped

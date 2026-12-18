@@ -39,7 +39,15 @@ Use a disposable, authorized export for live Drive or Takeout validation. Known 
 
 ## Additional release checks
 
-- Set UDM_SIMULATE_100 to 1 and run node benchmarks/ranges.mjs 8 for a shared 100 Mbps loopback cap. For real throughput run node benchmarks/line.mjs https://host/fixture.bin trusted-sha256 with your own stable file and published digest. Use the same 256 MiB or larger fixture for both builds on an otherwise idle 100 Mbps line. Each run of the script transfers three copies and removes them. The measurement includes assembly and verification.
+- Set UDM_SIMULATE_100 to 1 and run node benchmarks/ranges.mjs 8 for a shared 100 Mbps loopback cap. For real throughput run node benchmarks/line.mjs https://host/fixture.bin trusted-sha256 with your own stable file and published digest. Use the same 256 MiB or larger fixture for both builds on an otherwise idle 100 Mbps line. Each run of the script transfers three copies and removes them. The measurement includes assembly. Each trial is then verified separately.
 - The crash fixture interrupts a child after a slow byte range splits. The restarted engine checks disk lengths, reconstructs the original SHA-256 and leaves manual pauses untouched. Physical power loss and Windows restart still need separate validation.
 - For HLS or DASH, refresh the expired manifest in the row menu. The new address must use the same manifest type. A different segment list requires explicit restart. Re-select separately supplied audio tracks in the browser.
 - The disposable Windows runner checks the silent setup, extension payload and Chromium ZIP. Test native messaging permissions, real Chrome and Edge extension IDs and user-facing installation separately before submitting.
+
+## Opt-in Windows QA
+
+Include `[udm-qa]` in a development push message to run the additional checks on disposable Windows hosts. They do not publish builds or submit listings.
+
+- The installed extension is loaded into a fresh Playwright Chromium profile. The test verifies its permissions, local test-page link selection, exclusion of a Takeout link, the two per-user registration manifests, and delivery of one paused local URL through the installed native host. Store-assigned IDs and the Chrome and Edge store builds still require separate validation.
+- The throughput job compares the pinned 1.0.3 commit with the current checkout, alternating three HTTPS downloads per build. A public 76,429,276-byte npm tarball serves as an opaque fixture. The runner checks its SHA-256 after each timed transfer and deletes the temporary copy. The application cap is 12,207 KiB/s, approximately 100 Mbps. For a physical line, run the same command without `--compare-capped` from each build with the same current benchmark harness. The timer includes assembly and excludes the independent hash check.
+- The interrupted-process test damages the primary history and truncates a partial file in a temporary directory. Recovery uses the sanitized mirror, verifies disk lengths and compares the output with the original SHA-256. A failed primary and mirror leave history untouched for investigation. This test does not restart a computer or interrupt its power.

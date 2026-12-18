@@ -1300,3 +1300,23 @@ test('an empty part left on disk does not require destructive restart approval',
   await until(()=>['complete','error'].includes(f.engine.downloads[0].status));
   assert.equal(f.engine.downloads[0].status,'complete');
 });
+
+test('handoff rejects signed redirect hops and Google account addresses before any transfer',async t=>{
+  let privateHits=0;
+  const f=await fixture(t,{intercept(req,res){
+    if(req.url==='/archive.zip') {res.writeHead(302,{location:'/middle'});res.end();return true;}
+    if(req.url==='/middle') {res.writeHead(302,{location:'/part.zip?X-Goog-Signature=private'});res.end();return true;}
+    privateHits++;return false;
+  }});
+  const {sanitizeRequest,submitDownload,readBridge}=await import('../integration/native-host.cjs');
+  const dataDirectory=path.join(f.root,'state');
+  const bridge=await startBridge(f.engine,{dataDirectory,port:0});
+  t.after(()=>bridge.close());
+  const send=msg=>submitDownload(sanitizeRequest(msg),readBridge(path.join(dataDirectory,'bridge.json')));
+  for (const url of [f.url+'/archive.zip','https://takeout.google.com/archive.zip','https://drive.google.com/file/d/sample']) {
+    await assert.rejects(send({action:'prepare',url}),/browser/);
+  }
+  await assert.rejects(send({action:'queue',urls:[f.url+'/part.zip?signature=private']}),/Invalid link/);
+  assert.equal(privateHits,0);
+  assert.equal(f.engine.downloads.length,0);
+});
