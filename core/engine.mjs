@@ -1,3 +1,4 @@
+import { isTakeout, markTakeout, takeoutMessage } from './takeout.mjs';
 import { forHistory, networkBackoff } from './recovery.mjs';
 import { queueName } from './queues.mjs';
 import { EventEmitter } from 'node:events';
@@ -122,8 +123,14 @@ export class DownloadEngine extends EventEmitter {
     if (state) {
       this.updateSettings(state.settings || {}, false);
       if (Array.isArray(state.settings?.queues)) this.settings.queues=state.settings.queues;
+      let migrated = false;
       this.downloads=state.downloads.map(d=>{
         const item={queue:'Default',priority:0,...d,handoff:undefined,speed:0};
+        // Legacy builds could save Takeout redirect URLs in both checkpoints.
+        if (isTakeout(item.url) || isTakeout(item.audioUrl)) {
+          migrated = true;
+          return markTakeout(item);
+        }
         if (TRANSIENT.has(item.status)) item.status='paused';
         if (recovered && !['complete','cancelled'].includes(item.status)) {
           item.status='paused';item.networkRetry=0;
@@ -131,6 +138,7 @@ export class DownloadEngine extends EventEmitter {
         }
         return item;
       });
+      if (migrated) await this.persist();
     }
     this.timer = setInterval(() => this.tick(), this.tickMs);
     this.timer.unref();
@@ -199,6 +207,8 @@ export class DownloadEngine extends EventEmitter {
     const source = urls || (url ? [url] : []);
     if (!Array.isArray(source) || !source.length || source.length > 500) throw new Error('Add between 1 and 500 download URLs.');
     const normalized = source.map(validUrl);
+    if (normalized.some(isTakeout) || isTakeout(audioUrl) || isTakeout(referer))
+      throw new Error(takeoutMessage);
     if (sha256 && (normalized.length!==1 || typeof sha256!=='string' || !/^[a-f0-9]{64}$/i.test(sha256)))
       throw new Error('Provide a 64-digit SHA-256 for one file.');
     if(youtubeFormat!==undefined&&(!/^(?:audio:)?[\w-]+(?:\+[\w-]+)?$/.test(youtubeFormat)||youtubeFormat.length>80||normalized.some(u=>!youtubeUrl(u))))throw new Error('Invalid YouTube format.');
@@ -295,6 +305,7 @@ export class DownloadEngine extends EventEmitter {
       throw new Error('Pause this file before replacing its address.');
     if ((d.kind && !['hls','dash'].includes(d.kind)) || d.audioUrl || d.separateAudio || d.youtubeFormat || d.sabr) throw new Error('Re-select streaming media in your browser.');
     const url = validUrl(address.trim());
+    if (isTakeout(url) || d.browserOnly === 'takeout') throw new Error(takeoutMessage);
     if (d.kind && !new URL(url).pathname.toLowerCase().endsWith(d.kind==='dash'?'.mpd':'.m3u8'))
       throw new Error('Choose a replacement manifest of the same type.');
     // Replacement URLs never inherit credentials. Recheck the representation
@@ -326,6 +337,7 @@ export class DownloadEngine extends EventEmitter {
     } else {
       if (d.needsReview) throw new Error('Confirm this browser download in Download File Info first.');
       if (this.jobs.has(id) || d.status === 'complete') return;
+      if (d.browserOnly === 'takeout') throw new Error(takeoutMessage);
       if (d.needsAddress) throw new Error('Refresh the download address first.');
       if (d.restartRequired && action !== 'restart') throw new Error(d.notice);
       if (action === 'restart') {
@@ -361,6 +373,7 @@ export class DownloadEngine extends EventEmitter {
         job.promise = this.run(d, controller.signal).catch(error => {
           d.status = controller.signal.aborted ? 'paused' : 'error';
           d.error = controller.signal.aborted ? null : error.message;
+          if (error.browserOnly === 'takeout' && !controller.signal.aborted) markTakeout(d);
           const wait = !controller.signal.aborted && networkBackoff(error, d.networkRetry || 0);
           if (wait) {
             d.networkRetry = (d.networkRetry || 0) + 1;

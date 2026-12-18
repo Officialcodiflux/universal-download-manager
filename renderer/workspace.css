@@ -1,0 +1,229 @@
+/* Desktop workspace and browser setup */
+:root {
+  --paper:#fff; --wash:#f5f8fc; --edge:#e0e7f0; --text:#182a44; --muted:#566b86;
+  --hover:#eff6ff; --active:#e2efff; --blue:#175ed3; --ring:#4193ff; --focus:#165ed8;
+  --sidebar:210px; --success:#087850; --amber:#8e5906; --danger:#bf3341;
+}
+:root[data-theme=dark] {
+  --paper:#122036; --wash:#172942; --edge:#293e58; --text:#e4efff; --muted:#a4b9d1;
+  --hover:#1a3654; --active:#214570; --blue:#82beff; --focus:#5da9ff;
+  --success:#59dbaf; --amber:#ffca70; --danger:#ff949e;
+}
+.app-shell button:not(:disabled),#integration-dialog button:not(:disabled),.tree-expander[role=button]{cursor:pointer}
+.app-shell button:focus-visible,#integration-dialog button:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.app-shell{padding-left:var(--sidebar);font:13px "Segoe UI",system-ui,sans-serif;color:var(--text)}
+.app-shell .categories{position:absolute;inset:0 auto 0 0;width:var(--sidebar);padding:0 12px 12px;
+  display:flex;flex-direction:column;gap:12px;background:#0e203a;color:#d9e7fb;scrollbar-width:thin;scrollbar-color:#3b587f transparent}
+.categories>*{flex-shrink:0}
+.categories .brand{height:80px;padding:6px 5px 0;gap:12px}
+.brand-mark{background:#1d69e8;border-radius:12px;width:40px;height:40px;box-shadow:none}
+.brand-mark svg{width:26px;height:26px}
+.brand strong{font-size:20px;letter-spacing:.4px}
+.brand div span{line-height:1.3;font-size:10.5px;color:#b3c6df}
+.categories .tool{flex-direction:row;gap:10px;width:100%;height:36px;border:0;border-radius:8px;
+  color:#c7d9ee;padding:0 10px;justify-content:flex-start}
+.categories .tool span{font-size:13px}
+.categories .tool svg{width:18px;height:18px;stroke:currentColor;stroke-width:2}
+.categories .tool:hover,.categories .tree-item:hover{background:#1c3657}
+#new-download{background:#226aea;color:white;justify-content:center;height:42px;margin-bottom:6px}
+#new-download:hover{background:#327bff}
+#new-download span{font-size:14px;font-weight:600}
+#new-download svg{stroke-width:3;width:21px;height:21px}
+.categories .category-tree{padding:0;background:transparent!important}
+.categories .tree-item{height:33px;padding:0 10px;font:13px "Segoe UI",system-ui,sans-serif;color:#c9daf1;gap:9px}
+.categories .tree-item.selected{background:#204471;box-shadow:none;outline:0;color:#fff}
+.categories .tree-item.child{padding-left:26px;height:29px;font-size:12px;color:#b4c9e4}
+.categories .tree-item.child.selected{color:white}
+.categories .tree-children{padding:2px 0 6px}
+.categories .tree-children::before,.tree-item.child::before,.folder-icon::after,.folder-icon::before,.tree-expander.spacer{display:none}
+.categories .tree-item .folder-icon{display:inline-block;width:14px;height:10px;border:1.4px solid currentColor;background:none;
+  border-radius:2px;box-shadow:none;filter:none;position:relative;color:#99b7db}
+.categories .tree-item .folder-icon::before{content:"";display:block;position:absolute;top:-4px;left:-1px;
+  width:6px;height:2px;background:transparent;border:1px solid currentColor;border-bottom:0;border-radius:2px 2px 0 0}
+.categories .tree-expander[role=button]{order:3;color:#b9d5fa;padding-block:10px}
+.categories [data-filter=all] .folder-icon{color:#e5efff}
+.categories .tree-item[data-filter=all] .count{display:block;min-width:0;padding-inline:4px}
+.categories .tree-item[data-filter=all] .count:empty{padding:0}
+.sidebar-tools{margin-top:auto;border-top:1px solid #2a405e;padding-top:9px}
+.sidebar-tools #integration-button.needs-attention{background:transparent!important;color:#d9e7fb;box-shadow:none!important}
+.sidebar-tools #integration-button.needs-attention:hover{background:#1c3657!important}
+.sidebar-tools #integration-button.needs-attention svg{stroke:currentColor!important}
+.sidebar-tools #integration-button.needs-attention::after{content:"";width:7px;height:7px;top:15px;right:12px;background:#ffb857}
+.app-shell .toolbar{height:74px;border:0;border-bottom:1px solid var(--edge);padding:7px 12px;
+  background:var(--paper);gap:4px;justify-content:space-between}
+.app-shell .toolbar .tool{height:58px;max-width:115px;color:var(--text);border:0;gap:6px}
+.app-shell .toolbar .tool:not(:disabled):hover{background:var(--hover);color:var(--blue)}
+.app-shell .toolbar .tool span{font:500 12px "Segoe UI",system-ui,sans-serif;color:inherit}
+.app-shell .toolbar .tool svg{stroke:currentColor;width:21px;height:21px;stroke-width:2.35}
+.app-shell .toolbar .tool:not(:disabled) svg{stroke:var(--blue)}
+.app-shell .toolbar .tool:disabled{color:var(--muted);opacity:.64}
+.app-shell .toolbar .tool:disabled svg{opacity:1;filter:none}
+.app-shell .toolbar .tool[data-icon=delete]:not(:disabled) svg{stroke:var(--danger)}
+.app-shell .tool-divider:not(:last-child){display:block;align-self:center;height:29px;background:var(--edge);border:0}
+.app-shell .work-area{border:0}
+.app-shell .main-pane{margin:0;background:var(--paper);border:0}
+.app-shell .view-bar{height:64px;background:var(--paper);padding:0 20px;border-color:var(--edge)}
+.app-shell .view-tabs{background:none;gap:17px;padding:0;height:100%}
+.app-shell .view-bar .view-tab{border-radius:0;background:none;box-shadow:none;padding:2px 0 0;border-bottom:3px solid transparent;font:500 13px "Segoe UI",system-ui,sans-serif;color:var(--muted)}
+.app-shell .view-bar .view-tab.selected,.app-shell .view-tab:hover{color:var(--blue);border-color:var(--focus)}
+.app-shell .view-tab .count{background:var(--wash);color:var(--muted);font-size:11px;line-height:19px}
+.app-shell .view-tab.selected .count{background:var(--active);color:var(--blue)}
+.app-shell .search-box{min-width:95px;align-items:center}
+.search-box svg{position:absolute;left:10px;width:17px;stroke:var(--muted);fill:none;stroke-width:1.8;pointer-events:none}
+.app-shell .search-box input{min-width:0;height:34px;background:var(--wash);border-color:var(--edge);color:var(--text);padding-left:33px}
+.search-box input::placeholder{color:var(--muted)}
+.app-shell .table-scroll{background:var(--paper);overflow:auto;scrollbar-width:thin}
+.app-shell .downloads-table{width:100%;min-width:880px;font:12px "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.downloads-table .name-col{width:22%}
+.downloads-table .queue-col{width:9%}
+.downloads-table .size-col{width:11%}
+.downloads-table .status-col{width:13%}
+.downloads-table .time-col{width:9%}
+.downloads-table .rate-col{width:13%}
+.downloads-table .date-col{width:13%}
+.downloads-table .description-col{width:10%}
+.app-shell .downloads-table th,.app-shell .downloads-table th button{background:var(--wash);color:var(--muted);font-weight:600;font-size:11.5px}
+.app-shell .downloads-table th{height:36px;padding:0 8px;border:0;border-bottom:1px solid var(--edge)}
+.app-shell .downloads-table th button{padding:0}
+.app-shell .downloads-table th button:hover{color:var(--blue)}
+.app-shell .download-row td{height:45px;padding:5px 8px;border:0;border-bottom:1px solid var(--edge);color:var(--muted);background:var(--paper)}
+.app-shell .downloads-table :is(th,td):first-child{padding-left:19px}
+.app-shell .download-row:hover td{background:var(--hover)}
+.app-shell .download-row.selected td{background:var(--active);color:var(--text)}
+.app-shell .download-row.selected td:first-child{box-shadow:inset 3px 0 var(--focus)}
+.app-shell .download-row .file-name{color:var(--text);font-weight:500;gap:9px;font-size:13px}
+.app-shell .file-type-icon{flex:0 0 17px;width:17px;height:17px}
+.app-shell .file-type-fallback{border:1px solid var(--blue);border-radius:3px;background:var(--hover)}
+.app-shell .download-row td .row-status{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:11.5px;color:var(--muted);background:none;padding:0}
+.app-shell .download-row td .row-status::before{content:"";width:6px;height:6px;background:currentColor;border-radius:50%}
+.app-shell .download-row td .row-status.completed{color:var(--success)}
+.app-shell .download-row td .row-status.paused{color:var(--amber)}
+.app-shell .download-row td .row-status.downloading{color:var(--blue)}
+.app-shell .download-row td .row-status.failed{color:var(--danger)}
+.row-progress{appearance:none;display:block;width:95%;height:4px;margin-top:4px;border:0;border-radius:4px;overflow:hidden}
+.row-progress::-webkit-progress-bar{background:var(--edge)}
+.row-progress::-webkit-progress-value{background:var(--focus)}
+.app-shell .empty-state:not([hidden]){display:flex;position:sticky;top:36px;width:100%;height:calc(100% - 36px);align-items:center;justify-content:center;flex-direction:column;line-height:1.6;gap:6px;background:var(--paper)}
+.empty-state svg{width:86px;color:var(--blue);margin-bottom:7px}
+.empty-state strong{font-weight:600;font-size:18px;color:var(--text)}
+.app-shell .empty-state span{font-size:13px;color:var(--muted)}
+#empty-action{pointer-events:auto;background:var(--blue);color:var(--paper);font:600 13px "Segoe UI",system-ui,sans-serif;border:0;box-shadow:none;height:35px;margin-top:10px;padding:0 20px}
+#empty-action:hover{filter:brightness(1.1)}
+.app-shell .status-bar{height:36px;padding:0 10px;background:var(--wash);color:var(--muted);border:0;border-top:1px solid var(--edge);font-size:12px;gap:14px}
+.app-shell .status-bar>span{padding:0 5px;height:auto}
+#theme-switch{color:var(--blue)}
+#connection-label::before{content:"";display:inline-block;width:7px;height:7px;background:var(--success);border-radius:50%;margin-right:6px;vertical-align:1px}
+#connection-label.offline::before{background:var(--danger)}
+@media(max-height:650px){
+  .categories .tree-item{height:28px}
+  .categories .tree-item.child{height:24px}
+  .app-shell .categories{gap:5px}
+  .categories .brand{height:60px}
+  .categories #new-download{height:36px}
+}
+@media(max-width:990px){
+  :root{--sidebar:182px}
+  .app-shell .categories{padding-inline:7px}
+  .categories .tree-item{gap:6px;padding-inline:7px;font-size:12px}
+  .app-shell .toolbar{gap:0;padding:4px;height:64px}
+  .app-shell .toolbar .tool span{font-size:10.5px}
+  .app-shell .view-bar{padding:0 10px;height:50px}
+  .app-shell .view-tabs{gap:11px}
+  .app-shell .view-bar .view-tab{font-size:12px}
+  .app-shell .status-bar{gap:5px;font-size:11px}
+  .app-shell .tool-divider{margin:0}
+}
+@media(max-height:490px){
+  .empty-state svg{width:50px;margin:0}
+  .app-shell .empty-state:not([hidden]){gap:2px}
+  .app-shell #empty-action{margin-top:4px}
+}
+/* Browser list, detail steps and action buttons share one palette. */
+#integration-dialog,#integration-dialog .dialog-body,#integration-dialog .dialog-footer{background:var(--wash);color:var(--text);border-color:var(--edge);font-size:13px}
+#integration-dialog .dialog-body{padding:24px}
+#integration-dialog .integration-heading h2{font-size:22px;letter-spacing:-.5px}
+#integration-dialog :is(h2,.browser-card strong){color:var(--text)}
+#integration-dialog :is(.integration-heading p,.browser-card-subtitle,#browser-detail-summary,.automatic-setup-note,#browser-connection-summary){color:var(--muted);font-size:12px}
+#integration-dialog :is(.automatic-setup-note summary,.browser-back){color:var(--blue)}
+#integration-dialog .browser-grid{grid-template-columns:1fr}
+#integration-dialog :is(.browser-card,.browser-detail,.button){background:var(--paper);border-color:var(--edge);color:var(--text);box-shadow:none;border-radius:10px}
+#integration-dialog .browser-detail{min-height:0}
+#integration-dialog .browser-card{padding:13px 18px;min-height:74px}
+#integration-dialog .browser-card:hover,#integration-dialog .button:hover{background:var(--hover);border-color:var(--focus)}
+#integration-dialog .browser-card strong{font-size:14px}
+#integration-dialog .browser-status,#integration-dialog .browser-detail-status{font-size:11px!important;padding:4px 10px;border:0}
+#integration-dialog .button{height:34px;padding:0 15px;border-radius:7px}
+#integration-dialog .button.primary{background:#1c63da;color:white}
+#integration-dialog .browser-steps{padding-left:18px}
+#integration-dialog .browser-detail-heading,#integration-dialog .automatic-setup-note{border-color:var(--edge)}
+#integration-dialog .browser-back{font-size:13px}
+.app-shell .categories .category-tree{min-height:0;overflow-y:auto;flex-shrink:1;scrollbar-width:thin;scrollbar-color:#426189 transparent}
+.app-shell .downloads-table thead th{position:sticky;top:0;z-index:3}
+.app-shell .downloads-table .file-type-fallback{background:var(--hover);border-color:var(--blue)}
+.app-shell .downloads-table .file-type-fallback:after{background:var(--paper);border-color:var(--blue)}
+.app-shell .table-scroll:has(.empty-state:not([hidden])){overflow-x:hidden}
+.app-shell .table-scroll:has(.empty-state:not([hidden])) .downloads-table{display:none}
+.app-shell .table-scroll .empty-state:not([hidden]){height:100%;top:0}
+:root[data-theme=dark] .app-shell .view-tabs,:root[data-theme=dark] .app-shell .view-bar .view-tab{background:transparent;border-color:transparent}
+:root[data-theme=dark] .app-shell .view-bar .view-tab:is(.selected,:hover){color:var(--blue);border-bottom-color:var(--focus)}
+:root[data-theme=dark] .app-shell .download-row td .row-status{background:transparent}
+:root[data-theme=dark] .app-shell .toolbar .tool:disabled{opacity:.6}
+:root[data-theme=dark] .app-shell .toolbar .tool span{color:inherit}
+:root[data-theme=dark] .app-shell .toolbar .tool:not(:disabled) svg{stroke:var(--blue)}
+:root[data-theme=dark] .app-shell .toolbar .tool[data-icon=delete]:not(:disabled) svg{stroke:var(--danger)}
+:root[data-theme=dark] .app-shell .download-row.selected td{background:var(--active)}
+:root[data-theme=dark] .app-shell .download-row:hover:not(.selected) td{background:var(--hover)}
+#integration-dialog .integration-heading{align-items:flex-start}
+#integration-dialog #browser-refresh{flex-shrink:0}
+#integration-dialog .browser-detail-status.connected{color:#176043}
+#integration-dialog .browser-detail-status.setup{color:#77520d}
+#integration-dialog .browser-detail-status.missing{color:#536279}
+#integration-dialog .browser-detail-heading .browser-detail-status{margin-top:4px}
+
+/* The status window is a separate renderer. Style its real tab buttons,
+   panel backgrounds and Chromium's native progress tracks together. */
+:root .progress-window #details-dialog,
+:root .progress-window #details-dialog::backdrop,
+:root .progress-window #details-dialog .dialog-body{background:var(--wash);color:var(--text);font:12px/1.35 "Segoe UI",system-ui,sans-serif}
+#details-dialog .dialog-tabs{height:32px;gap:14px;border:0;align-items:stretch}
+#details-dialog .dialog-tabs button{top:0;color:var(--muted);background:transparent;border:0;border-bottom:2px solid transparent;font:600 12px "Segoe UI",system-ui,sans-serif;padding:0 4px;cursor:pointer}
+#details-dialog .dialog-tabs button:hover,#details-dialog .dialog-tabs .active-tab{color:var(--blue);border-color:var(--focus)}
+#details-dialog button:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+:root body.progress-window #details-dialog [role=tabpanel]{padding:10px 12px;min-height:0;background:var(--paper);border:1px solid var(--edge);border-radius:7px;margin:0 0 10px;color:var(--text)}
+#details-dialog :is(form,.details-content,.transfer-source,.connections-scroll,.connections-table,.connections-table tbody,.connections-table td,.completed-field input){background:var(--paper);color:var(--text);border-color:var(--edge)}
+#details-dialog .details-content{font:12px/1.26 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;grid-template-columns:120px 1fr;margin:0}
+#details-dialog .details-content dd{color:var(--text)}
+#details-dialog .details-content dt,#details-dialog .connection-caption{color:var(--muted)}
+#details-dialog .transfer-source{color:var(--blue);font-size:11px;margin:0 0 7px}
+#details-dialog progress,#details-dialog .segment-map{background:var(--edge);border:0;border-radius:5px;height:8px}
+#details-dialog progress::-webkit-progress-bar{background:var(--edge)}
+#details-dialog progress::-webkit-progress-value{background:var(--focus)}
+#details-dialog .segment-map{gap:2px;background:var(--wash)}
+#details-dialog .segment-map:empty{display:none}
+#details-dialog .segment-map progress{border-radius:1px}
+#details-dialog .connections-table th{border-color:var(--edge);color:var(--muted);background:var(--wash)}
+#details-dialog .connections-table :is(th,td){font-size:11px;height:24px;text-align:left;padding:0 8px}
+#details-dialog .connections-scroll{border-radius:6px;scrollbar-width:thin}
+#details-dialog .button{background:var(--paper);color:var(--text);box-shadow:none;border:1px solid var(--edge);height:29px;font-size:12px;cursor:pointer}
+#details-dialog .button:not(:disabled):hover{border-color:var(--ring);background:var(--hover)}
+#details-dialog .button:disabled{cursor:default;opacity:.56}
+#details-dialog #detail-resume:not(:disabled){background:#1c62d8;color:white}
+#details-dialog .completed-panel{color:var(--text)}
+#details-dialog .completed-icon{background:var(--hover)}
+:root[data-theme=dark] .form-error{background:#402332;color:#ffbbc1;border-color:#784151}
+#details-dialog .form-error{margin:6px 0;padding:6px 9px;line-height:1.35;border-radius:6px;overflow-wrap:anywhere;font-size:12px}
+#details-dialog .transfer-buttons [hidden]{display:none}
+@media(max-height:348px){
+  :root body.progress-window #details-dialog .dialog-body{padding:6px 14px}
+  :root body.progress-window #details-dialog [role=tabpanel]{padding:7px 10px;margin-bottom:7px}
+  #details-dialog .dialog-tabs{height:28px}
+  #details-dialog .transfer-buttons{margin:7px 0}
+  #details-dialog .details-content{line-height:1.17}
+}
+
+#details-dialog #completion-panel p{margin:6px 0}
+#details-dialog #completion-panel label{margin:6px 0}
+#details-dialog #detail-error{margin-bottom:4px}
+#details-dialog:has(#detail-error:not([hidden])) .connections-scroll{max-height:74px}
+#details-dialog .completed-panel .transfer-buttons{gap:6px}
+#details-dialog .completed-panel .button{padding-inline:7px}

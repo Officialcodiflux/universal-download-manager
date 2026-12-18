@@ -20,14 +20,37 @@ can find it.
 
 ## Browser setup
 
-For version 1.1.0, download UDM-Extension-1.1.0.zip from the same GitHub release
-and extract it to a permanent folder. Avoid enabling two copies of UDM at once.
-The [Chrome Web Store listing](https://chromewebstore.google.com/detail/lpkacmofednpbgfiogbkbiifknnljiob)
-can have an older version. The optional installer policy affects all users,
-requires administrator privileges and can prevent removal in the browser.
-Leave it unchecked for manual setup.
+On a new interactive install, choose the detected browsers in **Connect your browsers**.
+Chrome and Edge are selected by default. Uncheck either to skip it. Windows
+asks for administrator approval to register the store offer for all users.
+Restart the browser, then approve UDM if prompted. The browser controls updates
+and removal. The installer does not write a force-install policy.
 
-1. Open UDM and select **Browser Integration**.
+Selecting Brave opens the official listing when UDM starts, if the extension
+is missing. Choose Add to Chrome in Brave and confirm. Automatic app updates
+skip the setup page. If no prompt appears, you declined Windows elevation,
+or you removed the extension before, open **Browser setup**, select the browser
+and open the [official store](https://chromewebstore.google.com/detail/lpkacmofednpbgfiogbkbiifknnljiob).
+Use **Refresh** to check the connection. A store-installed extension needs
+neither Developer mode nor an extracted ZIP.
+
+### Google Takeout
+
+Use the browser signed in to the export account. The updated extension leaves
+Takeout downloads there. An earlier extension may still intercept downloads.
+If that happens, disable automatic handoff or turn off the old extension before
+starting a part from [Manage exports](https://takeout.google.com/manage).
+For a failed entry from an older app, choose **Open Takeout**, then select
+the needed part again. The browser controls its save folder and resume support.
+UDM cannot renew expired export links or merge its partial files into a browser download.
+Never share private URLs or sign-in details in reports.
+
+### Optional manual setup for the exact GitHub build
+
+Download UDM-Extension-1.1.1.zip from this release and extract it to a permanent
+folder. Avoid enabling two copies at once. The store version may be older.
+
+1. Open UDM and select **Browser setup**.
 2. Select your browser. Use the extracted folder for the next steps.
 3. Open `chrome://extensions`, `edge://extensions`, `brave://extensions`
    or `opera://extensions` in your browser.

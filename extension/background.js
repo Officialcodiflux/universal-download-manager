@@ -121,7 +121,7 @@ function candidate(item,url) {
   if (filename || AUTO_CATCH_FILE.test(new URL(url).pathname) || DOWNLOAD_TYPE.test(item.mime || hint.mime)) return {filename};
 }
 function googlePrivate(url) {
-  return /(^|\.)(?:(?:takeout|drive|drive\.usercontent|accounts)\.google\.com|googleusercontent\.com)$/i.test(new URL(url).hostname.replace(/\.$/,''));
+  return /(^|\.)(?:(?:takeout|takeout-download\.usercontent|drive|drive\.usercontent|accounts)\.google\.com|googleusercontent\.com)$/i.test(new URL(url).hostname.replace(/\.+$/,''));
 }
 function privateSource(url) {
   return googlePrivate(url) || [...new URL(url).searchParams.keys()].some(key=>
@@ -217,6 +217,9 @@ api.downloads?.onCreated?.addListener(async item => {
     if ([url,httpUrl(item.url),httpUrl(item.referrer)].some(value=>value && sites.includes(new URL(value).hostname))) return;
     const before = await current();
     if (!before || before.paused || before.state !== 'in_progress') return;
+    // A redirect or account referrer can become available after onCreated.
+    if (httpUrl(before.finalUrl || before.url) !== url ||
+        [before.url,before.finalUrl,before.referrer].map(httpUrl).filter(Boolean).some(privateSource)) return;
     await api.downloads.pause(id);
     paused = true;
     // Preparation is inert even if the reply gets lost. Only finish can start a job.

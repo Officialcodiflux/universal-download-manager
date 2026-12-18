@@ -46,7 +46,7 @@ export async function checkInstalledBrowser(tmp,install) {
     bridge=await startBridge(engine,{dataDirectory,port:0});
     server=createServer((req,res)=>{
       res.writeHead(200,{'Content-Type':'text/html'});
-      res.end('<a href="/sample.zip">Archive</a><a href="https://takeout.google.com/archive.zip">Private</a>');
+      res.end('<a href="/sample.zip">Archive</a><a href="https://takeout-download.usercontent.google.com/download/part-01.zip?j=fixture">Private</a>');
     });
     server.listen(0,'127.0.0.1');
     await once(server,'listening');

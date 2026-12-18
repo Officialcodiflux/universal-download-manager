@@ -19,7 +19,7 @@ async function init() {
     await api.storage.local.set({browserSites:[...hosts]});
   };
   const origin=new URL(tab.url).origin;
-  if (/(^|\.)(?:(?:takeout|drive|drive\.usercontent|accounts)\.google\.com|googleusercontent\.com)$/i.test(host.replace(/\.$/,'')))
+  if (/(^|\.)(?:(?:takeout|takeout-download\.usercontent|drive|drive\.usercontent|accounts)\.google\.com|googleusercontent\.com)$/i.test(host.replace(/\.+$/,'')))
     return report('Use your browser for Google account downloads.');
   const key='udmProject';
   const session=api.storage.session;

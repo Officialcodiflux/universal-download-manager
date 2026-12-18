@@ -1,3 +1,4 @@
+import { isTakeout, takeoutMessage } from './takeout.mjs';
 import http from 'node:http';
 import https from 'node:https';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -22,6 +23,7 @@ export function cleanHeaders(input = {}) {
 export async function request(url, { method = 'GET', headers = {}, signal, redirects = 0, allowUrl } = {}) {
   url = validUrl(url);
   if (allowUrl && !allowUrl(url)) throw new Error('Keep this transfer in the browser.');
+  if (isTakeout(url)) throw Object.assign(new Error(takeoutMessage), {browserOnly:'takeout',retryable:false});
   if (redirects > 10) throw new Error('Too many redirects.');
   const response = await new Promise((resolve, reject) => {
     const req = (url.startsWith('https:') ? https : http).request(url, { method, headers, signal }, resolve);

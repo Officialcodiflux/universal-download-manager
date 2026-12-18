@@ -23,7 +23,7 @@ download asset just because a local package command succeeds.
 8. Enable repository Issues and private vulnerability reporting. Review incoming
    pull requests; contributors do not need write/admin access to submit them.
 
-## Windows 1.1.0
+## Windows 1.1.1
 
 Build the Windows media component first. Pin its successful Actions run in
 release.yml. Use the candidate workflow to test the replacement executable,
@@ -33,6 +33,6 @@ Keep all nine files from that run together, including UDM-Media-Source.tar,
 ffmpeg-static-5.3.0.tgz, LICENSE and THIRD-PARTY.md. Verify SHA256SUMS.txt
 before publishing. A plain local dist build uses a different media binary.
 
-The maintainer chose a regular 1.1.0 release with the outstanding live checks
-listed in docs/releases/1.1.0.md. Do not claim code signing, store updates or
+The maintainer chose a regular 1.1.1 release with the outstanding live checks
+listed in docs/releases/1.1.1.md. Do not claim code signing, store updates or
 physical-device testing. Browser store submission is separate.

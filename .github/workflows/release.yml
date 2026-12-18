@@ -5,7 +5,7 @@ on:
     branches: [development/udm-roadmap]
     paths:
       - .github/workflows/release.yml
-      - docs/releases/1.1.0.md
+      - docs/releases/1.1.1.md
       - build/stage-release.cjs
 permissions:
   contents: read
@@ -51,6 +51,8 @@ jobs:
       - run: npm pack ffmpeg-static@5.3.0 --ignore-scripts --silent
       - run: npm run dist
       - run: npx --no-install playwright install chromium --no-shell
+      - name: Verify progress UI in Chrome and Edge with isolated profiles
+        run: node tests/windows-ui.mjs
       - name: Check installed app, Chromium handoff and extension package
         run: node --test tests/installer-arguments.test.mjs
         env:

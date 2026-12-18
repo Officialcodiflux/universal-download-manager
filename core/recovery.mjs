@@ -1,6 +1,8 @@
+import { isTakeout } from './takeout.mjs';
 // Temporary links stay in process memory. Do not silently replay a stripped URL.
 export function temporary(value) {
   if (!value) return false;
+  if (isTakeout(value)) return true;
   const url = new URL(value);
   return /(^|\.)(?:googlevideo\.com|(?:takeout|drive|accounts|drive\.usercontent)\.google\.com|googleusercontent\.com)$/i.test(url.hostname.replace(/\.$/,'')) ||
     [...url.searchParams.keys()].some(key=>/^(?:token|access_token|id_token|auth|authkey|confirm|signature|sig|lsig|expires|policy|key-pair-id|resourcekey|x-amz-.+|x-goog-.+)$/i.test(key));

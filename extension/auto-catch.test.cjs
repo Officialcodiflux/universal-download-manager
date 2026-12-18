@@ -109,3 +109,16 @@ test('Google redirects and temporary storage links stay in the browser',async()=
     assert.deepEqual(h.events,[]);assert.equal(h.requests.length,0);
   }
 });
+
+test('Takeout archive URLs, final redirects and referrers stay entirely in the browser',async()=>{
+  const archive='https://takeout-download.usercontent.google.com/download/part-01.zip?j=fixture';
+  for (const item of [{url:archive},{finalUrl:archive},{referrer:archive},
+    {url:archive,finalUrl:'https://cdn.example.org/public.zip'},
+    {url:archive.replace('google.com','google.com.')}]) {
+    const h=harness();
+    await h.fire(item);
+    assert.deepEqual(h.events,[]);
+    assert.deepEqual(h.requests,[]);
+    assert.equal(h.item.paused,undefined);
+  }
+});

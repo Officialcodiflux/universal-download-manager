@@ -1313,7 +1313,7 @@ test('handoff rejects signed redirect hops and Google account addresses before a
   const bridge=await startBridge(f.engine,{dataDirectory,port:0});
   t.after(()=>bridge.close());
   const send=msg=>submitDownload(sanitizeRequest(msg),readBridge(path.join(dataDirectory,'bridge.json')));
-  for (const url of [f.url+'/archive.zip','https://takeout.google.com/archive.zip','https://drive.google.com/file/d/sample']) {
+  for (const url of [f.url+'/archive.zip','https://takeout.google.com/archive.zip','https://takeout-download.usercontent.google.com/download/part.zip?j=fixture','https://drive.google.com/file/d/sample']) {
     await assert.rejects(send({action:'prepare',url}),/browser/);
   }
   await assert.rejects(send({action:'queue',urls:[f.url+'/part.zip?signature=private']}),/Invalid link/);
