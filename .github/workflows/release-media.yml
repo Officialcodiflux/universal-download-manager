@@ -1,0 +1,30 @@
+name: Build Windows media component
+on:
+  workflow_dispatch:
+  push:
+    branches: [development/udm-roadmap]
+    paths:
+      - build/windows-media.sh
+      - .github/workflows/release-media.yml
+permissions:
+  contents: read
+jobs:
+  media:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y gcc-mingw-w64-x86-64-win32 nasm
+      - name: Build static FFmpeg and archive the matching sources
+        run: |
+          mkdir media
+          cd media
+          bash ../build/windows-media.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-media
+          path: media/out/
+          if-no-files-found: error
+          retention-days: 7
