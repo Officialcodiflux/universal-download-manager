@@ -34,3 +34,16 @@ button:disabled{opacity:.55}
 label:has(#limit){align-items:center}
 details{font-size:12px;color:var(--muted)}
 summary{cursor:pointer;font-weight:600}
+.takeout-link{display:inline-block;margin-bottom:12px;color:var(--accent);font-weight:600;text-underline-offset:3px}
+body.takeout{width:auto;font-size:15px}
+.takeout main{max-width:650px;margin:5vh auto;padding:24px}
+.takeout h1{font-size:24px;margin:0 0 10px}
+.takeout a{color:var(--accent)}
+.takeout textarea{background:var(--card);color:var(--ink);border:1px solid var(--edge);padding:14px;border-radius:8px;resize:vertical;width:100%;font:14px/1.5 monospace}
+.takeout form>label{font-weight:600;margin-top:24px}
+.takeout .actions{display:flex;gap:10px;margin-top:12px}
+.takeout .actions button{font-size:14px;min-height:40px}
+.takeout #stop{background:var(--card);color:var(--ink);border:1px solid var(--edge)}
+.takeout #count{margin-left:auto;color:var(--muted)}
+.takeout #status{margin-top:18px}
+.takeout small{display:block;margin-top:20px;color:var(--muted)}

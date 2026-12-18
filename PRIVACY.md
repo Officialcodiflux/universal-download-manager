@@ -1,6 +1,6 @@
 # UDM privacy policy
 
-Effective date: November 11, 2026
+Effective date: December 19, 2026
 
 UDM is a local desktop download manager with a companion browser
 extension. The project does not operate an analytics, advertising, account, or
@@ -14,7 +14,13 @@ authorization headers or raw request bodies. Selected media addresses and
 player metadata can still contain temporary access links. Some media requiring
 browser authentication will work only in the browser.
 
-For a selected download or an eligible automatic transfer, the extension sends
+The optional Google Takeout queue passes archive links you paste directly
+to the browser download manager. It keeps waiting links in the open tab's
+memory and checks the status of the downloads it starts. These links are
+never sent to the UDM desktop service by the queue. Your browser may keep
+the source address in download history.
+
+For a desktop download or an eligible automatic transfer, the extension sends
 the download URL, optional file name, same-origin referrer without a query and
 selected media metadata to UDM through native messaging. Media candidates
 and up to 100 file links explicitly saved in a same-site project are kept

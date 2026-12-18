@@ -1,4 +1,4 @@
-import { isTakeout, markTakeout, takeoutMessage } from './takeout.mjs';
+import { isTakeout, markTakeout, redactedTakeout, takeoutMessage } from './takeout.mjs';
 import { forHistory, networkBackoff } from './recovery.mjs';
 import { queueName } from './queues.mjs';
 import { EventEmitter } from 'node:events';
@@ -127,7 +127,7 @@ export class DownloadEngine extends EventEmitter {
       this.downloads=state.downloads.map(d=>{
         const item={queue:'Default',priority:0,...d,handoff:undefined,speed:0};
         // Legacy builds could save Takeout redirect URLs in both checkpoints.
-        if (isTakeout(item.url) || isTakeout(item.audioUrl)) {
+        if (isTakeout(item.url) || isTakeout(item.audioUrl) || redactedTakeout(item)) {
           migrated = true;
           return markTakeout(item);
         }
@@ -226,6 +226,10 @@ export class DownloadEngine extends EventEmitter {
       const existing=this.downloads.find(d=>!['complete','cancelled','error'].includes(d.status) && d.outputFormat===outputFormat &&
         (sabrSession ? d.sabr?.videoId===sabrSession.videoId && d.sabr?.videoItag===sabrSession.videoItag && d.sabr?.audioItag===sabrSession.audioItag : !d.sabr && d.url===normalized[0] && d.audioUrl===audio && d.youtubeFormat===youtubeFormat));
       if (existing?.handoff) throw new Error('Browser handoff already pending.');
+      // A dormant job cannot take ownership of a new browser transfer.
+      // Leave it untouched and let the browser continue downloading.
+      if (handoff && existing && !existing.needsReview && !this.jobs.has(existing.id))
+        throw new Error('This file is already waiting in UDM. Keep downloading in the browser.');
       if(existing)return [existing.id];
     }
     const added = normalized.map(u => {
@@ -301,7 +305,7 @@ export class DownloadEngine extends EventEmitter {
   }
   async refreshAddress(id, address) {
     const d = this.downloads.find(item=>item.id===id);
-    if (!d || d.handoff || d.needsReview || this.jobs.has(id) || !['paused','error'].includes(d.status))
+    if (!d || d.handoff || d.needsReview || this.jobs.has(id) || !['paused','error','cancelled'].includes(d.status))
       throw new Error('Pause this file before replacing its address.');
     if ((d.kind && !['hls','dash'].includes(d.kind)) || d.audioUrl || d.separateAudio || d.youtubeFormat || d.sabr) throw new Error('Re-select streaming media in your browser.');
     const url = validUrl(address.trim());
@@ -333,7 +337,15 @@ export class DownloadEngine extends EventEmitter {
       if (action === 'pause' && d.status !== 'complete') d.status = 'paused';
       if (action === 'cancel' && d.status !== 'complete') { d.status = 'cancelled'; d.needsReview = false; }
       if (action === 'remove') this.downloads = this.downloads.filter(x => x.id !== id);
-      if (action !== 'pause') { await fs.rm(path.join(this.partsDirectory, id), { recursive: true, force: true }); d.segments = []; if (d.status !== 'complete') d.downloaded = 0; }
+      if (action !== 'pause') {
+        await fs.rm(path.join(this.partsDirectory, id), { recursive: true, force: true });
+        d.segments = [];
+        if (d.status !== 'complete') {
+          d.downloaded = 0;
+          d.restartRequired = d.restartApproved = false;
+          d.notice = null;
+        }
+      }
     } else {
       if (d.needsReview) throw new Error('Confirm this browser download in Download File Info first.');
       if (this.jobs.has(id) || d.status === 'complete') return;

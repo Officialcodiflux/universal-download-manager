@@ -40,14 +40,23 @@ Use the browser signed in to the export account. The updated extension leaves
 Takeout downloads there. An earlier extension may still intercept downloads.
 If that happens, disable automatic handoff or turn off the old extension before
 starting a part from [Manage exports](https://takeout.google.com/manage).
-For a failed entry from an older app, choose **Open Takeout**, then select
+For an old failed or cancelled entry, select **Takeout** in the toolbar or
+**Open Takeout** in the download window, then select
 the needed part again. The browser controls its save folder and resume support.
 UDM cannot renew expired export links or merge its partial files into a browser download.
+For several direct links, open **Google Takeout queue** in the updated UDM
+extension. Paste up to 500 direct HTTPS archive links, one per line, and
+choose **Start in this browser**. Keep this tab open. The browser downloads
+one file at a time. Repeated paths use the last link supplied. The queue
+stops if a part fails. If Google requires verification or only supplies a
+Download button, download from the export page. Closing the queue discards
+waiting links. The browser may retain download history.
+
 Never share private URLs or sign-in details in reports.
 
 ### Optional manual setup for the exact GitHub build
 
-Download UDM-Extension-1.1.1.zip from this release and extract it to a permanent
+Download UDM-Extension-1.1.2.zip from this release and extract it to a permanent
 folder. Avoid enabling two copies at once. The store version may be older.
 
 1. Open UDM and select **Browser setup**.

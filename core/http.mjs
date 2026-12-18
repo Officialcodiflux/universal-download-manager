@@ -58,11 +58,21 @@ export async function probe(url, headers, signal) {
   // endpoints with a bounded range request before treating the file as empty.
   const headLength = Number(response.headers['content-length']);
   const headReportsEmpty = Number.isSafeInteger(headLength) && headLength === 0;
-  const headHasMetadata = !headReportsEmpty && (response.headers['content-length'] ||
+  // Some CDNs serve an HTML landing page to HEAD but binary data to GET.
+  // Confirm the actual MIME type before rejecting the link as a login page.
+  const headIsHtml = /^(?:text\/html|application\/xhtml\+xml)(?:;|$)/i.test(response.headers['content-type'] || '');
+  const headHasMetadata = !headIsHtml && !headReportsEmpty && (response.headers['content-length'] ||
     response.headers['content-range'] || response.headers['accept-ranges'] === 'bytes');
   if (![200, 206].includes(response.statusCode) || !headHasMetadata) {
     response.resume();
     response = await requestWithRetry(url, { headers: { ...headers, Range: 'bytes=0-0' }, signal });
+    // A server can reject both HEAD and Range while serving a normal GET.
+    // Preserve the positive evidence for an actual empty file below.
+    if ([400,405,416,501].includes(response.statusCode) &&
+        !/^bytes \*\/0$/.test(response.headers['content-range'] || '')) {
+      response.destroy();
+      response = await requestWithRetry(url, { headers, signal });
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       const confirmedEmpty = [200, 206].includes(headStatus) && headReportsEmpty && response.statusCode === 416 &&
         /^bytes \*\/0$/.test(response.headers['content-range'] || '');

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Google Takeout queue · UDM</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body class="takeout">
+  <header><img src="icons/icon48.png" alt=""><strong>UDM · Universal Download Manager</strong></header>
+  <main>
+    <h1>Google Takeout queue</h1>
+    <p>Sign in to <a href="https://takeout.google.com/manage" target="_blank" rel="noopener noreferrer">Google Takeout</a> in this browser. Paste direct ZIP or TGZ archive links from your export, one per line. If Google only shows a Download button, use it there.</p>
+    <form autocomplete="off">
+      <label for="links">Archive links <span id="count">0 parts</span></label>
+      <textarea id="links" rows="7" maxlength="4100000" autocomplete="off" spellcheck="false" required placeholder="Paste up to 500 direct links"></textarea>
+      <div class="actions">
+        <button id="start" disabled>Start in this browser</button>
+        <button id="stop" type="button" disabled>Stop after current file</button>
+      </div>
+    </form>
+    <p role="status" id="status"></p>
+    <small>Keep this tab open. Files download one at a time to your browser’s download folder. Closing this tab discards waiting links. Manage the current transfer in browser downloads.</small>
+    <small>UDM keeps the queue in this tab’s memory only. Your browser may record URLs in its download history. Keep export links private.</small>
+  </main>
+  <script src="takeout.js"></script>
+</body>
+</html>

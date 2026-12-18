@@ -22,6 +22,13 @@ export function takeoutDestination(value) {
   return url.href;
 }
 
+// Older releases erased temporary addresses before recording the provider.
+// Only infer it for the canonical export name when no source remains.
+export function redactedTakeout(item) {
+  return !item.url && item.needsAddress && !item.browserOnly && item.status !== 'complete' &&
+    /^takeout-\d{8}T\d{6}Z-\d+-\d{3,}\.(zip|tgz|tar\.gz)$/i.test(item.filename);
+}
+
 export function markTakeout(item) {
   item.url = '';
   delete item.audioUrl;
@@ -32,9 +39,9 @@ export function markTakeout(item) {
   item.scheduledAt = null;
   item.notice = null;
   item.error = null;
-  if (!['complete','cancelled'].includes(item.status)) {
+  if (item.status !== 'complete') {
     item.browserOnly = 'takeout';
-    item.status = 'error';
+    if (item.status !== 'cancelled') item.status = 'error';
     item.error = takeoutMessage;
   }
   return item;

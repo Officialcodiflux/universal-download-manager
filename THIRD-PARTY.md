@@ -1,4 +1,4 @@
-# Media components in the Windows 1.1.1 release
+# Media components in the Windows 1.1.2 release
 
 UDM invokes FFmpeg as a separate program for local media assembly and conversion.
 The Windows release uses FFmpeg 8.0.1 and LAME 3.100, built from unmodified

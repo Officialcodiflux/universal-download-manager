@@ -1334,3 +1334,49 @@ test('a metadata connection reset is retried before starting a file',async t=>{
   assert.equal(probes,2);
   assert.equal(digest(await fs.readFile(d.path)),digest(f.data));
 });
+
+test('HTML metadata and servers rejecting both HEAD and Range still allow real binary transfers',async t=>{
+  const f=await fixture(t,{intercept(req,res){
+    if(req.url==='/landing.zip' && req.method==='HEAD'){
+      res.writeHead(200,{'content-type':'text/html','content-length':'127'});res.end();return true;
+    }
+    if(req.url==='/plain' && (req.method==='HEAD'||req.headers.range)){
+      res.writeHead(req.method==='HEAD'?405:416);res.end();return true;
+    }
+  }});
+  for(const name of ['/landing.zip','/plain']){
+    await f.engine.add({url:f.url+name});
+    const d=f.engine.downloads.at(-1);
+    await until(()=>['complete','error'].includes(d.status));
+    assert.equal(d.status,'complete',d.error);
+    assert.equal(digest(await fs.readFile(d.path)),digest(f.data));
+  }
+});
+
+test('cancelled temporary files accept a fresh URL after restart and stay idle until requested',async t=>{
+  const f=await fixture(t);
+  const [id]=await f.engine.add({url:f.url+'/file.bin?sig=expired',queueOnly:true});
+  await f.engine.action(id,'cancel');
+  await f.engine.close();
+  const e=await new DownloadEngine({dataDirectory:path.join(f.root,'state'),downloadDirectory:f.root}).init();
+  try {
+    const d=e.downloads[0];
+    assert.equal(d.status,'cancelled');
+    assert.equal(d.url,'');
+    assert.equal(e.jobs.size,0);
+    await e.refreshAddress(id,f.url+'/file.bin?sig=current');
+    await until(()=>['complete','error'].includes(d.status));
+    assert.equal(d.status,'complete',d.error);
+    assert.equal(digest(await fs.readFile(d.path)),digest(f.data));
+  } finally { await e.close(); }
+});
+
+test('a paused duplicate cannot make the extension cancel a working browser transfer',async t=>{
+  const f=await fixture(t);
+  const url=f.url+'/file.bin';
+  const [id]=await f.engine.add({url,queueOnly:true});
+  await assert.rejects(f.engine.add({url,reviewOnly:true,reuseActive:true,handoff:'ticket'}),/browser/);
+  assert.equal(f.engine.downloads.length,1);
+  assert.equal(f.engine.downloads[0].id,id);
+  assert.equal(f.engine.downloads[0].status,'paused');
+});

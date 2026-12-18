@@ -44,7 +44,13 @@ export async function checkInstalledBrowser(tmp,install) {
     }
     engine=await new DownloadEngine({dataDirectory,downloadDirectory:tmp}).init();
     bridge=await startBridge(engine,{dataDirectory,port:0});
+    const version=await worker.evaluate(()=>chrome.runtime.getManifest().version);
+    const zip=await fs.readFile(join('release-extension','UDM-Extension-'+version+'.zip'));
     server=createServer((req,res)=>{
+      if (req.url==='/sample.zip'){
+        res.writeHead(200,{'Content-Type':'application/zip','Content-Length':zip.length});
+        return res.end(zip);
+      }
       res.writeHead(200,{'Content-Type':'text/html'});
       res.end('<a href="/sample.zip">Archive</a><a href="https://takeout-download.usercontent.google.com/download/part-01.zip?j=fixture">Private</a>');
     });
@@ -69,6 +75,26 @@ export async function checkInstalledBrowser(tmp,install) {
     assert.equal(engine.downloads.length,1);
     assert.equal(engine.downloads[0].url,links[0]);
     assert.equal(engine.downloads[0].status,'paused');
+    const prepare=()=>worker.evaluate(url=>nativeSend({action:'prepare',url}),links[0]);
+    await assert.rejects(prepare(),/browser/i);
+    await engine.action(engine.downloads[0].id,'cancel');
+    const ticket=await prepare();
+    const job=await worker.evaluate(id=>nativeSend({action:'finish',id}),ticket.id);
+    const file=engine.downloads.find(d=>d.id===job.id);
+    assert.ok(file?.needsReview);
+    await engine.reviewDownload({id:job.id});
+    for(let n=0;n<150 && !['error','complete'].includes(file.status);n++) await wait(100);
+    assert.equal(file.status,'complete',file.error);
+    assert.deepEqual(await fs.readFile(file.path),zip);
+    console.log('Installed native host and browser handoff downloaded a byte-identical ZIP.');
+    const queue=await context.newPage();
+    await queue.goto('chrome-extension://'+extensionId+'/takeout.html');
+    const input=queue.locator('#links');
+    await input.fill(links[0]);
+    assert.ok(await queue.locator('#start').isDisabled());
+    await input.fill('https://takeout-download.usercontent.google.com/download/part-001.zip?j=fixture');
+    assert.ok(await queue.locator('#start').isEnabled());
+    await input.clear();
     console.log('Fresh Chromium profile, Chrome and Edge host registration, filtered links and installed native messaging passed.');
   } finally {
     await context.close();

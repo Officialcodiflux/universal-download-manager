@@ -4,10 +4,10 @@
 
 **Download Faster. Manage Everything.**
 
-[UDM 1.1.1 for Windows x64](https://github.com/Officialcodiflux/universal-download-manager/releases/tag/v1.1.1)
-adds optional browser registration during setup, a redesigned download list,
-readable dark progress windows and a browser handoff for Google Takeout.
-See [release notes and outstanding checks](docs/releases/1.1.1.md).
+[UDM 1.1.2 for Windows x64](https://github.com/Officialcodiflux/universal-download-manager/releases/tag/v1.1.2)
+improves direct downloads, keeps ZIP part numbers visible and adds a Google
+Takeout queue to the browser extension.
+See [release notes and outstanding checks](docs/releases/1.1.2.md).
 
 A Windows download manager with a compact desktop interface and browser video
 buttons. Original open-source implementation; not affiliated with Internet
@@ -29,7 +29,7 @@ The installer is unsigned. Select Chrome or Edge during installation, restart
 the browser and approve UDM. Brave can open the store when UDM starts.
 Use **Browser setup** in UDM if your browser does not prompt you.
 
-The [matching extension ZIP](https://github.com/Officialcodiflux/universal-download-manager/releases/download/v1.1.1/UDM-Extension-1.1.1.zip)
+The [matching extension ZIP](https://github.com/Officialcodiflux/universal-download-manager/releases/download/v1.1.2/UDM-Extension-1.1.2.zip)
 is also available for manual setup. The Chrome Web Store version can differ.
 
 ## Features

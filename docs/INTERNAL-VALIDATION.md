@@ -1,6 +1,6 @@
 # Development branch validation
 
-For the release scope and pending live checks, see [the 1.1.1 notes](releases/1.1.1.md).
+For the release scope and pending live checks, see [the 1.1.2 notes](releases/1.1.2.md).
 
 ## Local checks
 

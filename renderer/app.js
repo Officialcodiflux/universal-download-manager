@@ -246,8 +246,21 @@ function selectDownload(id,{additive=false,toggle=false,range=false}={}) {
   selectedId=selectedIds.has(id)?id:(selectedIds.values().next().value||null);
   paintSelection();
 }
-function rowFor(d) { const status = statusOf(d), percent = percentage(d); const row = element('tr','download-row'); row.dataset.id = d.id; row.dataset.status = status; row.classList.toggle('selected',selectedIds.has(d.id)); row.setAttribute('aria-selected',String(selectedIds.has(d.id))); const nameCell = element('td'); nameCell.title = d.filename || d.url; const name = element('span','file-name'); const extension=(String(d.filename||d.path||'').match(/\.[a-z0-9]{1,12}$/i)?.[0]||'').toLowerCase(),nativeIcon=state.fileIcons?.[extension]; if(nativeIcon){const icon=element('img','file-type-icon native-file-icon');icon.src=nativeIcon;icon.alt='';name.append(icon);}else name.append(element('span','file-type-icon file-type-fallback','')); name.append(element('span','',d.filename || 'Preparing file…')); nameCell.append(name); const names = {completed:'Complete',downloading:percent === null ? 'Receiving data…' : `${percent.toFixed(2)}%`,connecting:'Connecting…',assembling:'Finalizing…',queued:'Queued',scheduled:'Scheduled',paused:'Paused',cancelled:'Cancelled',failed:'Failed'}; const statusCell = element('td','status-cell');
-  statusCell.append(element('span','row-status '+status,d.browserOnly==='takeout'?'Use browser':names[status] || status));
+function displayFilename(name, filename) {
+  // Keep the identifying part number and extension visible even in narrow columns.
+  const tail = filename.match(/(?:-\d+(?:-\d+)?)?\.(?:tar\.gz|[a-z0-9]{1,12})$/i)?.[0];
+  if (!tail || tail === filename) return name.append(element('span','',filename));
+  const text=element('span','file-label');
+  text.append(element('span','file-stem',filename.slice(0,-tail.length)),element('span','file-tail',tail));
+  name.append(text);
+}
+function tableSize(d) {
+  if (numeric(d.total) || d.streamProgress?.estimatedBytes) return sizeLabel(d);
+  if (statusOf(d)==='completed' && d.downloaded!=null) return bytes(d.downloaded);
+  return 'Unknown';
+}
+function rowFor(d) { const status = statusOf(d), percent = percentage(d); const row = element('tr','download-row'); row.dataset.id = d.id; row.dataset.status = status; row.classList.toggle('selected',selectedIds.has(d.id)); row.setAttribute('aria-selected',String(selectedIds.has(d.id))); const nameCell = element('td'); nameCell.title = [d.filename, d.queue, date(d.lastTry || d.createdAt),d.description || d.error].filter(Boolean).join('\n'); const name = element('span','file-name'); const extension=(String(d.filename||d.path||'').match(/\.[a-z0-9]{1,12}$/i)?.[0]||'').toLowerCase(),nativeIcon=state.fileIcons?.[extension]; if(nativeIcon){const icon=element('img','file-type-icon native-file-icon');icon.src=nativeIcon;icon.alt='';name.append(icon);}else name.append(element('span','file-type-icon file-type-fallback','')); displayFilename(name,d.filename || 'Preparing file…'); nameCell.append(name); const names = {completed:'Complete',downloading:percent === null ? 'Receiving' : `${percent.toFixed(2)}%`,connecting:'Connecting…',assembling:'Finalizing…',queued:'Queued',scheduled:'Scheduled',paused:'Paused',cancelled:'Cancelled',failed:'Failed'}; const statusCell = element('td','status-cell');
+  statusCell.append(element('span','row-status '+status,d.browserOnly==='takeout'?'Use browser':canRefresh(d)&&d.needsAddress?'New link':names[status] || status));
   if (status==='downloading' && percent!==null) {
     const bar=element('progress','row-progress');
     bar.max=100;
@@ -257,8 +270,8 @@ function rowFor(d) { const status = statusOf(d), percent = percentage(d); const 
   }
   const queueCell=element('td','queue-name',d.queue || 'Default');
   queueCell.title=queueCell.textContent;
-   statusCell.title = d.error || names[status] || status; const description = d.description || d.error || d.notice || (d.scheduledAt && status === 'scheduled' ? `Starts ${date(d.scheduledAt)}` : ''); const descriptionCell = element('td','',description); descriptionCell.title = description; row.append(nameCell,queueCell,element('td','',sizeLabel(d)),statusCell,element('td','',status === 'downloading' ? timeLeft(d) : ''),element('td','',status === 'downloading' ? `${bytes(d.speed)}/sec` : ''),element('td','',date(d.lastTry || d.createdAt)),descriptionCell); row.addEventListener('click',event => {if(suppressRowClick)return;const additive=event.ctrlKey||event.metaKey;selectDownload(d.id,{additive,range:event.shiftKey,toggle:additive&&!event.shiftKey});}); row.addEventListener('dblclick',() => showDetails(d.id)); row.addEventListener('contextmenu',event => { event.preventDefault(); if(!selectedIds.has(d.id))selectDownload(d.id); showRowMenu(d,event.clientX,event.clientY); }); return row; }
-function updateControls() { const d = selected(), busy = d && pending.has(d.id); $('#resume-selected span').textContent=d?.browserOnly==='takeout'?'Takeout':'Resume'; $('#resume-selected').disabled = (!canResume(d) && !d?.needsReview) || busy; $('#stop-selected').disabled = !canPause(d) || busy; $('#remove-selected').disabled = !d || busy; $('#open-selected').disabled = !d || statusOf(d) !== 'completed'; $('#reveal-selected').disabled = !d; $('#details-selected').disabled = !d; $('#pause-all').disabled = !state.downloads.some(canPause); $('#stop-queue').disabled = $('#pause-all').disabled; $('#resume-all').disabled = !state.downloads.some(canResume); $('#remove-completed').disabled = !state.downloads.some(d => statusOf(d) === 'completed'); $('#scheduler-start').disabled = $('#resume-all').disabled; $('#scheduler-stop').disabled = $('#pause-all').disabled; }
+   statusCell.title = d.error || names[status] || status; const description = d.description || d.error || d.notice || (d.scheduledAt && status === 'scheduled' ? `Starts ${date(d.scheduledAt)}` : ''); const descriptionCell = element('td','',description); descriptionCell.title = description; row.append(nameCell,queueCell,element('td','',tableSize(d)),statusCell,element('td','',status === 'downloading' ? timeLeft(d) : ''),element('td','',status === 'downloading' ? `${bytes(d.speed)}/sec` : ''),element('td','',date(d.lastTry || d.createdAt)),descriptionCell); row.addEventListener('click',event => {if(suppressRowClick)return;const additive=event.ctrlKey||event.metaKey;selectDownload(d.id,{additive,range:event.shiftKey,toggle:additive&&!event.shiftKey});}); row.addEventListener('dblclick',() => showDetails(d.id)); row.addEventListener('contextmenu',event => { event.preventDefault(); if(!selectedIds.has(d.id))selectDownload(d.id); showRowMenu(d,event.clientX,event.clientY); }); return row; }
+function updateControls() { const d = selected(), busy = d && pending.has(d.id); $('#resume-selected span').textContent=d?.browserOnly==='takeout'?'Takeout':d?.needsAddress&&canRefresh(d)?'New link':d?.needsReview?'Confirm':'Resume'; $('#resume-selected').disabled = (!canResume(d) && !d?.needsReview) || busy; $('#stop-selected').disabled = !canPause(d) || busy; $('#remove-selected').disabled = !d || busy; $('#open-selected').disabled = !d || statusOf(d) !== 'completed'; $('#reveal-selected').disabled = !d; $('#details-selected').disabled = !d; $('#pause-all').disabled = !state.downloads.some(canPause); $('#stop-queue').disabled = $('#pause-all').disabled; $('#resume-all').disabled = !state.downloads.some(item=>canResume(item)&&!item.needsAddress&&!item.restartRequired&&statusOf(item)!=='cancelled'); $('#remove-completed').disabled = !state.downloads.some(d => statusOf(d) === 'completed'); $('#scheduler-start').disabled = $('#resume-all').disabled; $('#scheduler-stop').disabled = $('#pause-all').disabled; }
 function updateCounts() { const counts = {all: state.downloads.length, downloading: 0, completed: 0, paused: 0, failed: 0, queued: 0}; for (const d of state.downloads) { const status = statusOf(d); if (['downloading','connecting','assembling'].includes(status)) counts.downloading++; else if (status === 'completed') counts.completed++; else if (status === 'paused') counts.paused++; else if (status === 'failed') counts.failed++; if (['queued','scheduled','paused'].includes(status)) counts.queued++; } for (const el of $$('[data-count]')) { const value = counts[el.dataset.count] || 0; el.textContent = value ? String(value) : ''; } }
 function showEmptyView() {
   const filtered=Boolean(searchTerm || category || filter!=='all');
@@ -290,22 +303,26 @@ $('#refresh-form').addEventListener('submit', async event=>{
 const rowMenu = $('#row-menu');
 function hideRowMenu() { rowMenu.hidden = true; rowMenu.replaceChildren(); }
 function menuItem(label, run) { const button = element('button','row-menu-item',label); button.type = 'button'; button.setAttribute('role','menuitem'); button.addEventListener('click', async () => { hideRowMenu(); try { await run(); } catch (error) { notify(messageOf(error),true); } }); return button; }
+function canRefresh(d) {
+  return !d.browserOnly && !d.needsReview && (!d.kind || ['hls','dash'].includes(d.kind)) &&
+    !d.audioUrl && !d.separateAudio && !d.youtubeFormat && ['paused','failed','cancelled'].includes(statusOf(d));
+}
+function askAddress(d) {
+  addressDialog.dataset.id=d.id;
+  $('#open-source').hidden=!d.hasSource;
+  addressDialog.showModal();
+  $('#fresh-url').focus();
+}
 function showRowMenu(d,x,y) {
   const status = statusOf(d), items = [], failed = ['failed','cancelled'].includes(status);
   if (d.needsReview) items.push(menuItem('Confirm download…', () => openReview(d.id)));
   else {
     if (d.browserOnly === 'takeout') items.push(menuItem('Open Google Takeout', () => performAction(d,'takeout')));
-    else if (canResume(d)) items.push(menuItem(failed ? 'Retry' : 'Resume', () => performAction(d, failed ? 'retry' : 'resume')));
+    else if (canResume(d) && !d.needsAddress) items.push(menuItem(failed ? 'Retry' : 'Resume', () => performAction(d, failed ? 'retry' : 'resume')));
     if (canPause(d)) items.push(menuItem('Pause', () => performAction(d, 'pause')));
     if (status === 'completed') { items.push(menuItem('Open file', () => performAction(d,'open'))); items.push(menuItem('Open folder', () => performAction(d,'reveal'))); }
   }
-  if (!d.browserOnly && !d.needsReview && (!d.kind || ['hls','dash'].includes(d.kind)) && !d.audioUrl && !d.separateAudio && !d.youtubeFormat && ['paused','failed'].includes(status)) {
-    items.push(menuItem('Refresh download address…',()=>{
-      addressDialog.dataset.id = d.id;
-      $('#open-source').hidden=!d.hasSource;
-      addressDialog.showModal();
-    }));
-  }
+  if (canRefresh(d)) items.push(menuItem('Refresh download address…',()=>askAddress(d)));
   if (d.restartRequired && !d.needsAddress) items.push(menuItem('Restart from zero…',()=>{
     if (window.confirm('Delete the partial download and start over?')) return performAction(d,'restart');
   }));
@@ -325,7 +342,11 @@ document.addEventListener('pointerdown', event => { if (!rowMenu.hidden && !rowM
 document.addEventListener('keydown', event => { if (event.key === 'Escape') hideRowMenu(); });
 window.addEventListener('resize', hideRowMenu); window.addEventListener('blur', hideRowMenu);
 $('#table-scroll').addEventListener('scroll', hideRowMenu);
-async function performAction(d,action) { if (!d || pending.has(d.id)) return; if (d.browserOnly==='takeout' && ['resume','retry'].includes(action)) action='takeout'; if (action === 'remove' && !window.confirm(`Delete “${d.filename || 'this download'}” from the download list?\n\nThe downloaded file will remain on your PC.`)) return; pending.add(d.id); updateControls(); try { await call('action',{id:d.id,action}); await refresh(); } catch (error) { notify(messageOf(error),true); } finally { pending.delete(d.id); updateControls(); if ($('#details-dialog').open) renderDetails(); } }
+async function performAction(d,action) { if (!d || pending.has(d.id)) return; if (['resume','retry'].includes(action)) {
+    if (d.browserOnly==='takeout') action='takeout';
+    else if (d.needsAddress && canRefresh(d)) return askAddress(d);
+    else if (d.needsAddress) return notify('Select this media again in the browser.',true);
+  } if (action === 'remove' && !window.confirm(`Delete “${d.filename || 'this download'}” from the download list?\n\nThe downloaded file will remain on your PC.`)) return; pending.add(d.id); updateControls(); try { await call('action',{id:d.id,action}); await refresh(); } catch (error) { notify(messageOf(error),true); } finally { pending.delete(d.id); updateControls(); if ($('#details-dialog').open) renderDetails(); } }
 async function bulkAction(action) {
   try { await call('bulk',{action}); await refresh(); }
   catch (error) { notify(messageOf(error),true); }
@@ -340,7 +361,7 @@ function showDetails(id) { if (state.downloads.find(d => d.id === id)?.needsRevi
 function renderDetails() { const d = state.downloads.find(d => d.id === detailId); if (!d) { $('#details-dialog').close(); return; } plot($('#file-spark'),d.speed); const status = statusOf(d), percent = percentage(d), content = $('#details-content'); $('#details-title').textContent = `${percent !== null ? `${Math.floor(percent)}% ` : ''}${d.filename || 'Download status'}`; const source=$('#transfer-source');
   source.textContent = d.browserOnly==='takeout' ? 'Google Takeout · Browser download' : (d.url || '').split(/[?#]/)[0];
   source.title = source.textContent;
-  $('#detail-resume').textContent=d.browserOnly==='takeout'?'Open Takeout':status==='failed'?'Retry':'Resume';
+  $('#detail-resume').textContent=d.browserOnly==='takeout'?'Open Takeout':d.needsAddress&&canRefresh(d)?'New link':['failed','cancelled'].includes(status)?'Retry':'Resume';
   $('#detail-stop').hidden=d.browserOnly==='takeout';
    const names = {completed:'Complete',downloading:'Receiving data…',connecting:'Connecting…',paused:'Stopped',queued:'Queued',scheduled:'Scheduled',failed:'Error',cancelled:'Cancelled',assembling:'Finalizing…'}; const rows = [['Status',d.browserOnly==='takeout' ? 'Continue in your browser' : names[status] || status],['File size',sizeLabel(d)],['Downloaded',`${bytes(d.downloaded)}${percent !== null ? ` (${percent.toFixed(2)}%)` : ''}`],['Transfer rate',status === 'downloading' ? `${bytes(d.speed)}/sec` : '0 B/sec'],['Time left',status === 'downloading' ? timeLeft(d) || 'Estimating…' : '—'],['Resume capability',d.browserOnly==='takeout' ? 'Managed by browser' : d.resumable === true ? 'Yes' : d.resumable === false ? 'No' : status==='connecting' ? 'Checking…' : 'Unknown']]; if (numeric(d.duration)) rows.splice(1,0,['Video duration',`${Math.floor(d.duration/60)} min ${Math.floor(d.duration%60)} sec`]); if(d.streamProgress?.total&&status!=='completed')rows.push(['Segments',`${d.streamProgress.completed} / ${d.streamProgress.total}`]); if (d.scheduledAt && status === 'scheduled') rows.push(['Start at',date(d.scheduledAt)]); if (d.notice) rows.push(['Note',d.notice]); content.replaceChildren(); for (const [label,value] of rows) content.append(element('dt','',label),element('dd','',value)); const progress = $('#detail-progress'); if (percent === null && ['downloading','connecting'].includes(status)) progress.removeAttribute('value'); else progress.value = percent || 0; const segments = Array.isArray(d.connectionsProgress) ? d.connectionsProgress : []; const bars = $('#segment-bars'), map = $('#segment-map'); bars.replaceChildren(); map.replaceChildren(); for (let index = 0; index < segments.length; index++) { const segment = segments[index]; const row = element('tr'); const segmentStatus = segment.status === 'complete' || segment.status === 'completed' ? 'Completed.' : segment.status || (status === 'downloading' ? 'Receiving data…' : names[status] || status); row.append(element('td','',String(index + 1)),element('td','',bytes(segment.downloaded)),element('td','',segmentStatus)); bars.append(row); const bar = element('progress'); bar.max = 100; const total = numeric(segment.total); bar.value = total ? Math.min(100,numeric(segment.downloaded) / total * 100) : 0; bar.setAttribute('aria-label',`Connection ${index + 1} progress`); if (!total && status === 'downloading') bar.removeAttribute('value'); map.append(bar); } $('#segment-note').textContent = segments.length ? `${segments.length} connection(s)` : status === 'completed' ? 'Download completed.' : 'Connection progress appears when the transfer starts.'; $('#detail-error').textContent = d.error || ''; $('#detail-error').hidden = !d.error; $('#detail-open').disabled = status !== 'completed'; $('#detail-resume').disabled = !canResume(d) || pending.has(d.id); $('#detail-stop').disabled = !canPause(d) || pending.has(d.id); $('#detail-cancel').disabled = ['completed','cancelled'].includes(status) || pending.has(d.id); $('.transfer-buttons').hidden=status==='completed'; $('#download-complete-actions').hidden=status!=='completed'; $('#details-dialog').classList.toggle('is-complete',status==='completed'); }
 function setDetailTab(name) { for (const tab of ['status','speed','completion']) { const active = tab === name; $(`#tab-${tab}`).classList.toggle('active-tab',active); $(`#tab-${tab}`).setAttribute('aria-selected',String(active)); $(`#${tab}-panel`).hidden = !active; } }
@@ -420,6 +441,10 @@ const tableScroll=$('#table-scroll'),selectionRectangle=$('#selection-rectangle'
 const tablePoint=event=>{const bounds=tableScroll.getBoundingClientRect();return{x:event.clientX-bounds.left+tableScroll.scrollLeft,y:event.clientY-bounds.top+tableScroll.scrollTop};};
 function initializeColumnResizing(){
   const table=$('.downloads-table'),columns=$$('.downloads-table col'),headers=$$('.downloads-table thead th');
+  window.addEventListener('resize',()=>{
+    table.style.width=table.style.minWidth='';
+    for (const column of columns) column.style.width='';
+  });
   headers.forEach((header,index)=>{
     const handle=element('span','column-resizer');handle.setAttribute('aria-hidden','true');header.append(handle);
     handle.addEventListener('pointerdown',event=>{
@@ -427,13 +452,20 @@ function initializeColumnResizing(){
       event.preventDefault();event.stopPropagation();
       const startX=event.clientX,startWidth=header.getBoundingClientRect().width,startTableWidth=table.getBoundingClientRect().width;
       handle.setPointerCapture(event.pointerId);document.body.classList.add('resizing-columns');
-      const move=moveEvent=>{const width=Math.max(index===1?20:45,startWidth+moveEvent.clientX-startX),delta=width-startWidth;columns[index].style.width=`${width}px`;table.style.width=`${Math.max(735,startTableWidth+delta)}px`;table.style.minWidth=table.style.width;};
+      const move=moveEvent=>{const width=Math.max(index===1?20:45,startWidth+moveEvent.clientX-startX),delta=width-startWidth;columns[index].style.width=`${width}px`;table.style.width=`${Math.max(tableScroll.clientWidth,startTableWidth+delta)}px`;table.style.minWidth=table.style.width;};
       const finish=finishEvent=>{try{handle.releasePointerCapture(finishEvent.pointerId);}catch{}handle.removeEventListener('pointermove',move);handle.removeEventListener('pointerup',finish);handle.removeEventListener('pointercancel',finish);document.body.classList.remove('resizing-columns');};
       handle.addEventListener('pointermove',move);handle.addEventListener('pointerup',finish);handle.addEventListener('pointercancel',finish);
     });
   });
 }
 initializeColumnResizing();
+// Fit whole rows below the sticky header, including at fractional display scales.
+new ResizeObserver(()=>{
+  const available=tableScroll.clientHeight-$('.downloads-table thead').getBoundingClientRect().height;
+  if (available<41) return;
+  const rows=Math.max(1,Math.floor(available/41));
+  tableScroll.style.setProperty('--row-height',Math.floor(available*64/rows)/64+'px');
+}).observe(tableScroll);
 tableScroll.addEventListener('pointerdown',event=>{
   if(event.button!==0||event.target.closest('thead')||event.target.closest('button'))return;
   // A click synthesized for the pointer-up that ended a marquee is ignored.

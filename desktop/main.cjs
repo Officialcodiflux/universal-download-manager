@@ -199,7 +199,7 @@ if (process.argv.includes('--native-host')) {
           }
           const reviewWindow=d.needsReview===true;
           const progress=new BrowserWindow({width:565,height:reviewWindow?365:485,minWidth:540,minHeight:reviewWindow?330:440,title:d.filename,icon:appIconPath,backgroundColor:'#f0f0f0',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
-          progress.setMenu(null);progressWindows.set(id,progress);progressWindowSizes.set(progress,{expanded:{width:565,height:485}});
+          progress.setMenu(null);progressWindows.set(id,progress);progressWindowSizes.set(progress,{expanded:{width:565,height:485},viewingCancelled:d.status==='cancelled'});
           if(d.status==='complete'){progress.setMinimumSize(470,270);progress.setSize(480,280);progress.setTitle('Download complete');}
           progress.on('close',async event=>{
             if(progressClosing.has(progress))return;
@@ -265,7 +265,7 @@ if (process.argv.includes('--native-host')) {
             type:'question', title:'Google Takeout', message:'Use your signed-in browser for Google Takeout',
             detail:(links.length > 1 ? 'No files from this batch were added. Add other links separately. ' : '') +
               (direct ? 'Open this ZIP or archive link in your default browser. If the link expired, choose the file again on Google Takeout.' :
-                'Select the export and download its parts from Google Takeout.') +
+                'Select your parts on Google Takeout. For multiple direct archive links, use Takeout queue in the UDM extension.') +
               ' The browser will manage the transfer and its save location.',
             buttons:[direct ? 'Open in browser' : 'Open Google Takeout','Cancel'], defaultId:0, cancelId:1
           });
@@ -404,7 +404,9 @@ if (process.argv.includes('--native-host')) {
         if (schedulerWindow && !schedulerWindow.isDestroyed()) schedulerWindow.webContents.send('downloader:change',data);
         for(const [id,progress] of progressWindows){
           const d=data.downloads.find(d=>d.id===id);
-          if(closeCancelledProgress(progress,d))continue;
+          const sizes=progressWindowSizes.get(progress);
+          if (sizes && d?.status!=='cancelled') sizes.viewingCancelled=false;
+          if (!sizes?.viewingCancelled && closeCancelledProgress(progress,d)) continue;
           progress.setTitle(d.needsReview?'Download File Info':d.status==='complete'?'Download complete':`${d.total?Math.floor(d.downloaded/d.total*100)+'% ':''}${d.filename}`);
           progress.webContents.send('downloader:change',data);
         }

@@ -51,3 +51,25 @@ test('upgrade sanitizes old Takeout history and never schedules stale links',asy
   await e.bulk({action:'retry'});
   assert.equal(e.jobs.size,0);
 });
+
+test('cancelled Takeout jobs with raw or already redacted addresses offer a browser action after upgrade',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'udm-cancelled-'));
+  const e=new DownloadEngine({dataDirectory:dir,downloadDirectory:dir});
+  t.after(async()=>{await e.close();await rm(dir,{recursive:true,force:true});});
+  const filename='takeout-20260101T120000Z-2-001.zip';
+  const downloads=[{url:archive,filename:'renamed.zip'},{filename},{filename:'other.zip'},
+    {filename,url:safe},{filename,status:'complete'}].map((item,id)=>({
+      id:String(id),status:'cancelled',url:'',needsAddress:true,segments:[],...item
+    }));
+  await writeFile(e.statePath,JSON.stringify({downloads,settings:{}}));
+  await e.init();
+  for(const d of e.downloads.slice(0,2)){
+    assert.equal(d.status,'cancelled');
+    assert.equal(d.browserOnly,'takeout');
+    assert.equal(d.url,'');
+    await assert.rejects(e.action(d.id,'retry'),/Google Takeout/);
+  }
+  for(const d of e.downloads.slice(2)) assert.equal(d.browserOnly,undefined);
+  await e.bulk({action:'resume'});
+  assert.equal(e.jobs.size,0);
+});

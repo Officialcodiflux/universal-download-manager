@@ -20,7 +20,7 @@ async function init() {
   };
   const origin=new URL(tab.url).origin;
   if (/(^|\.)(?:(?:takeout|takeout-download\.usercontent|drive|drive\.usercontent|accounts)\.google\.com|googleusercontent\.com)$/i.test(host.replace(/\.+$/,'')))
-    return report('Use your browser for Google account downloads.');
+    return report('Use this browser for Google account downloads. For direct Takeout archive links, open the queue below.');
   const key='udmProject';
   const session=api.storage.session;
   const saved=session && (await session.get(key))[key];
