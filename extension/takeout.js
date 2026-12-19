@@ -1,11 +1,11 @@
 'use strict';
-// This extension page never sends URLs to native messaging or extension storage.
+// Keep signed URLs in memory in this extension tab.
 function archiveLinks(input) {
   const files = new Map();
   const lines = input.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
   if (lines.length > 500) throw Error('Paste at most 500 links.');
   for (const line of lines) {
-    if (line.length > 8192 || !/^https:\/\/takeout-download\.usercontent\.google\.com\/download\/[a-z0-9._-]+\.(?:zip|tgz|tar\.gz)(?:\?[^\s#\\]*)?$/i.test(line))
+    if (line.length > 8192 || !/^https:\/\/takeout-download\.usercontent\.google\.com\/download\/[a-z0-9_][a-z0-9._-]{0,167}\.(?:zip|tgz|tar\.gz)(?:\?[^\s#\\]*)?$/i.test(line))
       throw Error('Use only direct HTTPS archive links from Google Takeout.');
     const url = new URL(line);
     files.set(url.pathname, url.href);
@@ -32,9 +32,10 @@ async function downloadArchive(downloads,url) {
   }
 }
 
-function setupQueue(downloads) {
+function setupQueue({downloads,runtime}) {
   const byId=id=>document.getElementById(id);
   const input=byId('links'), start=byId('start'), stop=byId('stop'), status=byId('status');
+  const browserButton=byId('browser');
   let busy=false, pending=[];
   input.value='';
   input.oninput=()=>{
@@ -43,32 +44,43 @@ function setupQueue(downloads) {
     try { pending=archiveLinks(input.value); }
     catch (error) { status.textContent=error.message; }
     byId('count').textContent=pending.length+(pending.length===1?' part':' parts');
-    start.disabled=!pending.length || busy;
+    browserButton.disabled=start.disabled=!pending.length || busy;
   };
+  if (location.hash) {
+    const key=location.hash.slice(1);
+    history.replaceState(null,'',location.pathname);
+    runtime.sendMessage({action:'takeoutSelection',key}).then(reply=>{
+      if (!input.value && !busy && reply?.link) {
+        input.value=reply.link;
+        input.oninput();
+      }
+    }).catch(()=>{status.textContent='Paste your Takeout archive link to continue.';});
+  }
   stop.onclick=()=>{
     pending=[];
     stop.disabled=true;
-    status.textContent='Waiting links cleared. The current file will continue in browser downloads.';
+    status.textContent='Waiting links cleared. The current transfer will continue.';
   };
   window.addEventListener('pagehide',()=>{pending=[];input.value='';});
   input.form.onsubmit=async event=>{
     event.preventDefault();
     if (busy || !pending.length) return;
-    const total=pending.length;
+    const total=pending.length, inUDM=event.submitter!==browserButton;
     let done=0;
-    busy=input.disabled=start.disabled=true;
+    busy=input.disabled=browserButton.disabled=start.disabled=true;
     stop.disabled=false;
     input.value='';
     try {
       while (pending.length) {
         const url=pending.shift();
         status.textContent='Downloading '+(done+1)+' of '+total+' · '+new URL(url).pathname.split('/').pop();
-        await downloadArchive(downloads,url);
+        if (inUDM) await downloadInUDM(runtime,url,done===0);
+        else await downloadArchive(downloads,url);
         done++;
       }
       status.textContent=done+' of '+total+' downloaded.'+(done<total?' Queue stopped.':'');
     } catch {
-      status.textContent='Stopped at part '+(done+1)+' of '+total+'. Check browser downloads, then sign in to Google Takeout and copy fresh links for the remaining files.';
+      status.textContent='Stopped at part '+(done+1)+' of '+total+'. '+(inUDM?'Check UDM and Browser setup. Use matching desktop and extension versions. ':'Check browser downloads. ')+'Sign in to Takeout and use fresh archive links.';
     } finally {
       busy=input.disabled=false;
       stop.disabled=true;
@@ -77,5 +89,5 @@ function setupQueue(downloads) {
     }
   };
 }
-if (typeof document!=='undefined') setupQueue((globalThis.browser || chrome).downloads);
+if (typeof document!=='undefined') setupQueue(globalThis.browser || chrome);
 if (typeof module!=='undefined') module.exports={archiveLinks,downloadArchive};

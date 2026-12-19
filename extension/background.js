@@ -152,11 +152,22 @@ api.runtime.onInstalled.addListener(async () => {
     api.contextMenus.create({id: 'udm-page', title: 'Find downloadable links on this page', contexts: ['page']});
   } catch (error) { await api.storage.local.set({lastError: error.message}); }
 });
+// A user-selected link is available once to our own queue tab. Never put
+// the signed link itself in tab history, storage, badges or error messages.
+const takeoutSelections=new Map();
 api.contextMenus.onClicked.addListener(async (info, tab) => {
   try {
     if (info.menuItemId === 'udm-page') {
       if (api.action.openPopup) await api.action.openPopup();
       else await api.action.setBadgeText({tabId: tab.id, text: 'LINK'});
+      return;
+    }
+    if (info.menuItemId==='udm-link' && !tab?.incognito && typeof info.linkUrl==='string' &&
+        info.linkUrl.length<=8192 && /^https:\/\/takeout-download\.usercontent\.google\.com\/download\/[a-z0-9_][a-z0-9._-]{0,167}\.(zip|tgz|tar\.gz)(?:\?[^\s#\\]*)?$/i.test(info.linkUrl)) {
+      const key=crypto.randomUUID();
+      takeoutSelections.set(key,info.linkUrl);
+      setTimeout(()=>takeoutSelections.delete(key),60000);
+      await api.tabs.create({url:api.runtime.getURL('takeout.html')+'#'+key});
       return;
     }
     await enqueue({url: info.linkUrl || info.srcUrl, referer: tab?.url},tab?.id);
@@ -248,6 +259,15 @@ api.downloads?.onCreated?.addListener(async item => {
 api.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== api.runtime.id) return false;
   const task = async () => {
+    if (message.action==='takeoutSelection') {
+      const key=message.key;
+      const page=api.runtime.getURL('takeout.html');
+      if (!sender.tab || sender.frameId!==0 || sender.url?.split('#')[0]!==page || !takeoutSelections.has(key))
+        throw Error('No Takeout selection.');
+      const link=takeoutSelections.get(key);
+      takeoutSelections.delete(key);
+      return {ok:true,link};
+    }
     if(message.action==='playerResponse' && sender.tab) {
       const page=new URL(sender.url || sender.tab.url || 'https://invalid.local');
       if(!['www.youtube.com','youtube.com','m.youtube.com'].includes(page.hostname))throw new Error('Invalid player source.');

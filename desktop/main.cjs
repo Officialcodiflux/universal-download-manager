@@ -29,7 +29,7 @@ if (process.argv.includes('--native-host')) {
     });
     app.whenReady().then(async () => {
       const { importLinks,queueReport } = await import('../core/queues.mjs');
-      const { isTakeout, takeoutDestination, takeoutPage } = await import('../core/takeout.mjs');
+      const { isTakeout, takeoutPage } = await import('../core/takeout.mjs');
       const { temporary:isTemporary } = await import('../core/recovery.mjs');
       const { playlistEntries } = await import('../core/youtube.mjs');
       const { DownloadEngine } = await import('../core/engine.mjs');
@@ -258,21 +258,9 @@ if (process.argv.includes('--native-host')) {
         add: async (data, senderWindow) => {
           const links = data.urls || [data.url];
           if (!Array.isArray(links) || !links.some(isTakeout)) return engine.add(data);
-          const target = links.length === 1 && !data.queueOnly && !data.scheduledAt
-            ? takeoutDestination(links[0]) : takeoutPage;
-          const direct = target !== takeoutPage;
-          const { response } = await dialog.showMessageBox(senderWindow || window, {
-            type:'question', title:'Google Takeout', message:'Use your signed-in browser for Google Takeout',
-            detail:(links.length > 1 ? 'No files from this batch were added. Add other links separately. ' : '') +
-              (direct ? 'Open this ZIP or archive link in your default browser. If the link expired, choose the file again on Google Takeout.' :
-                'Select your parts on Google Takeout. For multiple direct archive links, use Takeout queue in the UDM extension.') +
-              ' The browser will manage the transfer and its save location.',
-            buttons:[direct ? 'Open in browser' : 'Open Google Takeout','Cancel'], defaultId:0, cancelId:1
-          });
-          if (response !== 0) return {cancelled:true};
-          try { await shell.openExternal(target); }
-          catch { throw new Error('Open Google Takeout in your signed-in browser.'); }
-          return {browserOpened:true,keepList:links.length>1};
+          if (!links.every(isTakeout))
+            throw Error('Add Google Takeout archives separately from ordinary files.');
+          return engine.addTakeout({...data,urls:links});
         },
         review: data => engine.reviewDownload(data),
         action: async ({ id, action }) => {

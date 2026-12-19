@@ -15,14 +15,16 @@
       <label for="links">Archive links <span id="count">0 parts</span></label>
       <textarea id="links" rows="7" maxlength="4100000" autocomplete="off" spellcheck="false" required placeholder="Paste up to 500 direct links"></textarea>
       <div class="actions">
-        <button id="start" disabled>Start in this browser</button>
+        <button id="start" disabled>Start in UDM</button>
+        <button id="browser" disabled>Save in browser</button>
         <button id="stop" type="button" disabled>Stop after current file</button>
       </div>
     </form>
     <p role="status" id="status"></p>
-    <small>Keep this tab open. Files download one at a time to your browser’s download folder. Closing this tab discards waiting links. Manage the current transfer in browser downloads.</small>
-    <small>UDM keeps the queue in this tab’s memory only. Your browser may record URLs in its download history. Keep export links private.</small>
+    <small>Keep this tab open. Start in UDM sends one archive at a time to the connected desktop app. Use UDM for progress, pause and cancel. Closing the tab interrupts the transfer and clears the queue.</small>
+    <small>Only the archive name, transfer details and file contents go to UDM. Sign-in stays in this browser. Save in browser uses the browser’s own folder and history.</small>
   </main>
+  <script src="takeout-udm.js"></script>
   <script src="takeout.js"></script>
 </body>
 </html>

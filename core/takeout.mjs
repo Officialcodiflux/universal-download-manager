@@ -1,7 +1,7 @@
-// Keep the download in the signed-in browser. No account data or credentials
-// cross from the browser into the download engine.
+// Generic HTTP jobs cannot follow Takeout redirects. Only explicit archive
+// selection may start the dedicated desktop or extension transport.
 export const takeoutPage = 'https://takeout.google.com/manage';
-export const takeoutMessage = 'Open Google Takeout in the browser signed in to your export account. Choose the ZIP part there.';
+export const takeoutMessage = 'Get a fresh Google Takeout link. In the extension, open Google Takeout queue and select Start in UDM.';
 
 export function isTakeout(value) {
   if (!value) return false;

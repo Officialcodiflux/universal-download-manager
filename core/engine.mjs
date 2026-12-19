@@ -1,4 +1,5 @@
 import { isTakeout, markTakeout, redactedTakeout, takeoutMessage } from './takeout.mjs';
+import { directArchive, archiveName, receiveArchive, signInHelp } from './takeout-transfer.mjs';
 import { forHistory, networkBackoff } from './recovery.mjs';
 import { queueName } from './queues.mjs';
 import { EventEmitter } from 'node:events';
@@ -94,6 +95,7 @@ export class DownloadEngine extends EventEmitter {
     this.settings = { queues:[], defaultDirectory: downloadDirectory, maxConcurrent: 3, connections: 8, speedLimitKbps: 0, categoryDirectories: withDefaultCategoryFolders({}, downloadDirectory), notifyOnComplete: true, revealOnComplete: false, confirmBrowserDownloads: true, startWithWindows: true };
     this.downloads = [];
     this.jobs = new Map();
+    this.archiveSources = new WeakMap();
     this.persistChain = Promise.resolve();
     this.tickMs = tickMs;
     this.closing = false;
@@ -126,6 +128,15 @@ export class DownloadEngine extends EventEmitter {
       let migrated = false;
       this.downloads=state.downloads.map(d=>{
         const item={queue:'Default',priority:0,...d,handoff:undefined,speed:0};
+        if (item.takeout) {
+          item.url=''; item.needsReview=false;
+          if (item.status!=='complete') {
+            item.needsAddress=true;
+            if (item.status!=='cancelled') item.status='paused';
+            item.notice=signInHelp;
+          }
+          return item;
+        }
         // Legacy builds could save Takeout redirect URLs in both checkpoints.
         if (isTakeout(item.url) || isTakeout(item.audioUrl) || redactedTakeout(item)) {
           migrated = true;
@@ -201,12 +212,27 @@ export class DownloadEngine extends EventEmitter {
     this.settings = next;
     if (save) return this.persist().then(() => { this.changed(); this.tick(); return this.snapshot(); });
   }
-  async add({ urls, url, audioUrl, outputFormat, youtubeFormat, sabr, filename, scheduledAt, referer, headers, directory, category, description, queueOnly = false, reviewOnly = false, reuseActive = false, handoff, sha256, queue="Default", priority=0 } = {}) {
+  async addTakeout({urls,filename,category,directory,description,queue,priority,queueOnly,scheduledAt,sha256}, browserSource) {
+    if (!browserSource && (!Array.isArray(urls)||!urls.length||urls.length>500))
+      throw Error('Choose between 1 and 500 Google Takeout archives.');
+    const sources=browserSource?[browserSource]:[...new Map(urls.map(url=>{
+      const source=directArchive(url);
+      return [source.name,source];
+    })).values()];
+    if (filename && (sources.length!==1 || !archiveName.test(filename) ||
+        /\.zip$/i.test(filename)!==/\.zip$/i.test(sources[0].name)))
+      throw Error('Keep the original archive type and use a valid file name.');
+    if (sources.some(s=>!archiveName.test(s.name))) throw Error('Invalid archive name.');
+    return this.createDownloads({filename,category:category||'Archives',directory,description,
+      queue,priority,queueOnly,scheduledAt,sha256},sources);
+  }
+  async add(options) { return this.createDownloads(options); }
+  async createDownloads({ urls, url, audioUrl, outputFormat, youtubeFormat, sabr, filename, scheduledAt, referer, headers, directory, category, description, queueOnly = false, reviewOnly = false, reuseActive = false, handoff, sha256, queue="Default", priority=0 } = {}, archiveSources) {
     queue=queueName(queue);
     if (![0,1,2].includes(priority)) throw new Error('Choose a valid priority.');
-    const source = urls || (url ? [url] : []);
+    const source = archiveSources || urls || (url ? [url] : []);
     if (!Array.isArray(source) || !source.length || source.length > 500) throw new Error('Add between 1 and 500 download URLs.');
-    const normalized = source.map(validUrl);
+    const normalized = archiveSources ? source.map(()=>'') : source.map(validUrl);
     if (normalized.some(isTakeout) || isTakeout(audioUrl) || isTakeout(referer))
       throw new Error(takeoutMessage);
     if (sha256 && (normalized.length!==1 || typeof sha256!=='string' || !/^[a-f0-9]{64}$/i.test(sha256)))
@@ -232,14 +258,19 @@ export class DownloadEngine extends EventEmitter {
         throw new Error('This file is already waiting in UDM. Keep downloading in the browser.');
       if(existing)return [existing.id];
     }
-    const added = normalized.map(u => {
-      const name = safeFilename(filename || suggestedName(u));
+    const added = normalized.map((u,i) => {
+      const name = safeFilename(filename || archiveSources?.[i].name || suggestedName(u));
       const selectedCategory = category || categoryFor(name);
       return { id: randomUUID(), queue, priority, handoff, sha256:sha256?.toLowerCase(), url: u, audioUrl: audio, outputFormat, youtubeFormat, sabr:sabrSession, filename: name, explicitFilename: Boolean(filename), category: selectedCategory, explicitCategory: Boolean(category), description: description || '',
         status: queueOnly || reviewOnly ? 'paused' : when && when > Date.now() ? 'scheduled' : 'queued', needsReview: reviewOnly, scheduledAt: when ? new Date(when).toISOString() : null,
         downloaded: 0, total: null, speed: 0, connections: 0, error: null, path: null,
         directory: directory || this.settings.categoryDirectories[selectedCategory] || this.settings.defaultDirectory, createdAt: new Date().toISOString(), segments: [], validator: null,
         headers: cleanHeaders({ ...headers, ...(referer ? { referer } : {}) }) };
+    });
+    if (archiveSources) added.forEach((d,i)=>{
+      d.takeout=true; d.archiveName=archiveSources[i].name;
+      d.browserStream=!!archiveSources[i].browser;
+      this.archiveSources.set(d,archiveSources[i]);
     });
     this.downloads.push(...added);
     try { await this.persist(); }
@@ -309,7 +340,25 @@ export class DownloadEngine extends EventEmitter {
       throw new Error('Pause this file before replacing its address.');
     if ((d.kind && !['hls','dash'].includes(d.kind)) || d.audioUrl || d.separateAudio || d.youtubeFormat || d.sabr) throw new Error('Re-select streaming media in your browser.');
     const url = validUrl(address.trim());
-    if (isTakeout(url) || d.browserOnly === 'takeout') throw new Error(takeoutMessage);
+    if (d.takeout || d.browserOnly==='takeout') {
+      const source=directArchive(url);
+      if (d.browserOnly==='takeout') {
+        if (d.downloaded || d.segments?.some(s=>s.downloaded)) throw Error('Old partial data kept. Add a new Takeout download.');
+        d.archiveName=source.name;d.filename=safeFilename(source.name);d.takeout=true;
+        delete d.browserOnly;
+      }
+      if (source.name!==d.archiveName) throw Error('Choose a fresh link for the same archive part.');
+      d.browserStream=false; d.needsAddress=false;
+      this.archiveSources.set(d,source);
+      if (d.downloaded) {
+        d.restartRequired=true;
+        d.notice='A new archive link requires Restart from zero. Partial data kept.';
+        await this.persist();this.changed();return;
+      }
+      d.restartRequired=false;
+      return this.action(id,'resume');
+    }
+    if (isTakeout(url)) throw new Error(takeoutMessage);
     if (d.kind && !new URL(url).pathname.toLowerCase().endsWith(d.kind==='dash'?'.mpd':'.m3u8'))
       throw new Error('Choose a replacement manifest of the same type.');
     // Replacement URLs never inherit credentials. Recheck the representation
@@ -338,6 +387,7 @@ export class DownloadEngine extends EventEmitter {
       if (action === 'cancel' && d.status !== 'complete') { d.status = 'cancelled'; d.needsReview = false; }
       if (action === 'remove') this.downloads = this.downloads.filter(x => x.id !== id);
       if (action !== 'pause') {
+        if (d.takeout) { this.archiveSources.delete(d); d.needsAddress=true; }
         await fs.rm(path.join(this.partsDirectory, id), { recursive: true, force: true });
         d.segments = [];
         if (d.status !== 'complete') {
@@ -442,6 +492,21 @@ export class DownloadEngine extends EventEmitter {
   }
   async run(d, signal) {
     d.status = 'probing'; d.error = null; d.notice = null; this.changed();
+    if (d.takeout) {
+      const source=this.archiveSources.get(d);
+      try { await receiveArchive(this,d,source,signal); }
+      catch (error) {
+        if (!signal.aborted && (d.browserStream || error.message===signInHelp)) d.needsAddress=true;
+        if (signal.aborted && d.downloaded && !source?.validator) {
+          d.restartRequired=true;
+          d.notice='Google did not identify this version. Restart from zero to continue.';
+        }
+        throw error;
+      } finally {
+        if (d.needsAddress || d.status==='complete') this.archiveSources.delete(d);
+      }
+      return;
+    }
     if(d.sabr){await this.runSabr(d,cleanHeaders(d.headers),signal);return;}
     if(youtubeUrl(d.url)) {
       const dir=path.join(this.partsDirectory,d.id);await fs.mkdir(dir,{recursive:true});

@@ -71,6 +71,22 @@ function sanitizeSabr(value,downloadUrl) {
   return {videoId,serverAbrStreamingUrl,videoPlaybackUstreamerConfig,clientInfo,formats,videoItag,audioItag};
 }
 function sanitizeRequest(message) {
+  if (message?.action==='takeout') {
+    const {action,op,id,generation,name,show,status,length,range,etag,position,data}=message;
+    if (op==='offer' && typeof name==='string' && /^[a-z0-9_][a-z0-9._-]{0,167}\.(zip|tgz|tar\.gz)$/i.test(name))
+      return {action,op,name,show:show===true};
+    if (typeof id!=='string' || !/^[0-9a-f]{64}$/.test(id)) throw Error('Invalid Takeout ticket.');
+    if (['poll','disconnect'].includes(op)) return {action,op,id};
+    if (!Number.isSafeInteger(generation)||generation<1) throw Error('Invalid Takeout request.');
+    if (op==='headers') return {action,op,id,generation,status,length,range,etag};
+    if (op==='fail') return {action,op,id,generation};
+    if (Number.isSafeInteger(position) && position>=0) {
+      if (op==='end') return {action,op,id,generation,position};
+      if (op==='chunk' && typeof data==='string' && data.length<=524288)
+        return {action,op,id,generation,position,data};
+    }
+    throw Error('Invalid Takeout action.');
+  }
   if (message?.action === 'queue') {
     if (!Array.isArray(message.urls) || !message.urls.length || message.urls.length>100) throw new Error('Invalid link selection.');
     return {action:'queue',urls:[...new Set(message.urls.map(validateUrl))]};
@@ -109,7 +125,7 @@ function readBridge(configPath) {
 function submitDownload(payload, config) {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify(payload);
-    const request = http.request({host:'127.0.0.1',port:config.port,path:payload.action==='queue'?'/queue':['prepare','finish','discard'].includes(payload.action)?'/handoff/'+payload.action:payload.action==='formats'?'/formats':'/downloads',method:'POST',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body),'Authorization':`Bearer ${config.token}`},timeout:payload.action==='formats'?55000:15000}, response => {
+    const request = http.request({host:'127.0.0.1',port:config.port,path:payload.action==='takeout'?'/takeout':payload.action==='queue'?'/queue':['prepare','finish','discard'].includes(payload.action)?'/handoff/'+payload.action:payload.action==='formats'?'/formats':'/downloads',method:'POST',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body),'Authorization':`Bearer ${config.token}`},timeout:payload.action==='formats'?55000:15000}, response => {
       let result='';
       response.on('data', chunk => { result += chunk; if (result.length > MAX_MESSAGE) response.destroy(new Error('Desktop response too large.')); });
       response.on('error',reject);
@@ -119,7 +135,7 @@ function submitDownload(payload, config) {
           try { const data=JSON.parse(result);if(typeof data.error==='string')reason=data.error.replace(/https?:\/\/\S+/g,'[URL]').replace(/[\x00-\x1f\x7f]/g,' ').slice(0,700); } catch {}
           reject(new Error(reason ? `${reason} (${response.statusCode})` : `Desktop request failed (${response.statusCode}).`)); return;
         }
-        try { const data=JSON.parse(result); if (!data || typeof data !== 'object' || data.ok === false) throw new Error(data?.error || 'Desktop rejected download.'); resolve(payload.action==='formats'?{ok:true,items:data.items}:{ok:true,id:data.id || data.download?.id || data.ids?.[0]}); } catch(error) { reject(new Error(`Invalid desktop response: ${error.message}`)); }
+        try { const data=JSON.parse(result); if (!data || typeof data !== 'object' || data.ok === false) throw new Error(data?.error || 'Desktop rejected download.'); resolve(payload.action==='takeout'?data:payload.action==='formats'?{ok:true,items:data.items}:{ok:true,id:data.id || data.download?.id || data.ids?.[0]}); } catch(error) { reject(new Error(`Invalid desktop response: ${error.message}`)); }
       });
     });
     request.on('timeout',()=>request.destroy(new Error('Desktop connection timed out.')));

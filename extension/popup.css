@@ -47,3 +47,7 @@ body.takeout{width:auto;font-size:15px}
 .takeout #count{margin-left:auto;color:var(--muted)}
 .takeout #status{margin-top:18px}
 .takeout small{display:block;margin-top:20px;color:var(--muted)}
+
+.takeout .actions{flex-wrap:wrap}
+.takeout .actions button{flex:1 1 150px}
+.takeout #browser{background:var(--card);color:var(--accent);border:1px solid var(--edge)}

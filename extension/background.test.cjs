@@ -10,8 +10,8 @@ function harness({initialData={},webRequest={}}={}) {
   const storage={async get(key){return structuredClone({[key]:data[key]});},async set(value){Object.assign(data,structuredClone(value));},async remove(key){delete data[key];}};
   const browser={runtime:{id:'extension-id',onMessage:event('message'),onInstalled:event('installed'),async sendNativeMessage(host,payload){nativeRequests.push(structuredClone(payload));return {ok:true};}},storage:{session:storage,local:storage},webRequest:{...webRequest,onHeadersReceived:event('response'),onBeforeRequest:event('beforeRequest'),onBeforeSendHeaders:event('requestHeaders')},tabs:{onRemoved:event('removed'),onUpdated:event('updated')},contextMenus:{onClicked:event('context'),async removeAll(){},create(){}},action:{async setBadgeText(){}}};
   browser.tabs.sendMessage=async()=>({ok:true});
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'background.js'),'utf8'),{browser,URL,URLSearchParams,Uint8Array,btoa:value=>Buffer.from(value,'binary').toString('base64'),youtubeMedia:require('./youtube-media.js')});
-  return {events,specs,data,nativeRequests,request(message,sender){return new Promise(resolve=>{const accepted=events.message(message,sender,resolve);if(accepted!==true)resolve(undefined);});}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'background.js'),'utf8'),{browser,URL,URLSearchParams,Uint8Array,crypto:require('node:crypto'),setTimeout:()=>{},btoa:value=>Buffer.from(value,'binary').toString('base64'),youtubeMedia:require('./youtube-media.js')});
+  return {browser,events,specs,data,nativeRequests,request(message,sender){return new Promise(resolve=>{const accepted=events.message(message,sender,resolve);if(accepted!==true)resolve(undefined);});}};
 }
 test('video selection forwards explicit one-click download intent',async()=>{
   const h=harness(),sender={id:'extension-id',tab:{id:3}};
@@ -142,4 +142,23 @@ test('popup queues captions and canonical playlist selections without private pa
   const urls=['https://www.youtube.com/watch?v=wLdZWyLOJCI&list=PL123&index=1','https://example.org/captions.vtt'];
   await h.request({action:'queueLinks',urls},sender);
   assert.deepEqual(h.nativeRequests[0].urls,['https://www.youtube.com/watch?v=wLdZWyLOJCI','https://example.org/captions.vtt']);
+});
+
+test('a Takeout context click goes once to the extension queue without leaking a signed URL into history',async()=>{
+  const h=harness();
+  const page='chrome-extension://extension-id/takeout.html';
+  let target;
+  h.browser.tabs.create=async ({url})=>{target=url;};
+  h.browser.runtime.getURL=()=>page;
+  const link='https://takeout-download.usercontent.google.com/download/part-001.zip?j=private';
+  await h.events.context({menuItemId:'udm-link',linkUrl:link},{id:7});
+  assert.ok(target.startsWith(page+'#'));
+  assert.ok(!target.includes('private'));
+  const msg={action:'takeoutSelection',key:target.split('#')[1]};
+  const sender={id:'extension-id',tab:{id:10},frameId:0,url:page};
+  assert.equal((await h.request(msg,{...sender,url:'https://untrusted.example/'})).ok,false);
+  assert.equal((await h.request(msg,sender)).link,link);
+  assert.equal((await h.request(msg,sender)).ok,false);
+  assert.equal(h.nativeRequests.length,0);
+  assert.doesNotMatch(JSON.stringify(h.data),/private/);
 });

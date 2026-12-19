@@ -14,11 +14,15 @@ authorization headers or raw request bodies. Selected media addresses and
 player metadata can still contain temporary access links. Some media requiring
 browser authentication will work only in the browser.
 
-The optional Google Takeout queue passes archive links you paste directly
-to the browser download manager. It keeps waiting links in the open tab's
-memory and checks the status of the downloads it starts. These links are
-never sent to the UDM desktop service by the queue. Your browser may keep
-the source address in download history.
+For Google Takeout, the extension holds selected archive links in memory.
+**Start in UDM** requests the selected archive in that browser profile and
+streams the file name, length, version information and contents to the local
+desktop application through native messaging. The signed address and Google
+credentials stay in the browser. **Save in browser** uses the browser download
+manager and its history instead. If you paste a direct Takeout address into
+the desktop application, UDM requests it without browser credentials and
+keeps the address in memory. Desktop history keeps the archive name and
+transfer progress. After restarting UDM, a fresh link may be needed.
 
 For a desktop download or an eligible automatic transfer, the extension sends
 the download URL, optional file name, same-origin referrer without a query and

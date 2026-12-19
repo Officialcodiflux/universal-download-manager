@@ -4,6 +4,9 @@
 
 **Download Faster. Manage Everything.**
 
+The 1.1.3 development build adds [Takeout transfers inside UDM](docs/INSTALL.md#google-takeout-in-udm-113).
+Use the matching extension for signed-in transfers. The published 1.1.2 build below uses browser downloads.
+
 [UDM 1.1.2 for Windows x64](https://github.com/Officialcodiflux/universal-download-manager/releases/tag/v1.1.2)
 improves direct downloads, keeps ZIP part numbers visible and adds a Google
 Takeout queue to the browser extension.

@@ -1,3 +1,4 @@
+import { createTakeoutRelay } from './takeout-relay.mjs';
 import http from 'node:http';
 import { request, cleanHeaders } from './http.mjs';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -42,7 +43,7 @@ export async function startBridge(engine, { dataDirectory, port = 17843, onDownl
     const expected = Buffer.from(`Bearer ${token}`);
     if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) return answer(401, { error: 'Unauthorized.' });
     if (req.method === 'GET' && req.url === '/health') return answer(200, { ok: true, version });
-    if (req.method !== 'POST' || !['/downloads','/formats','/queue','/handoff/prepare','/handoff/finish','/handoff/discard'].includes(req.url)) return answer(404, { error: 'Not found.' });
+    if (req.method !== 'POST' || !['/takeout','/downloads','/formats','/queue','/handoff/prepare','/handoff/finish','/handoff/discard'].includes(req.url)) return answer(404, { error: 'Not found.' });
     if (!String(req.headers['content-type']).startsWith('application/json')) return answer(415, { error: 'JSON required.' });
     let size = 0;
     try {
@@ -53,6 +54,7 @@ export async function startBridge(engine, { dataDirectory, port = 17843, onDownl
         chunks.push(chunk);
       }
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if (req.url==='/takeout') return answer(200,{ok:true,...await relay.handle(body)});
       if(req.url==='/formats')return answer(200,{ok:true,items:await youtubeFormats(body.url)});
       // Browser callers cannot select filesystem destinations or arbitrary app actions.
       const payload = { url: body.url, youtubeFormat:body.youtubeFormat, sabr:body.sabr, startNow: body.startNow === true, audioUrl: body.audioUrl, outputFormat:body.outputFormat, urls: body.urls, filename: body.filename, referer: body.referer, headers: body.headers };
@@ -95,7 +97,9 @@ export async function startBridge(engine, { dataDirectory, port = 17843, onDownl
   const configPath = path.join(dataDirectory, 'bridge.json');
   try { await fs.writeFile(configPath, JSON.stringify({ port: actualPort, token }), { mode: 0o600 }); }
   catch (error) { server.close(); throw error; }
+  const relay=createTakeoutRelay(engine,onHandoff);
   return { port: actualPort, async close() {
+    relay.close();
     await new Promise(resolve => { server.close(resolve); server.closeIdleConnections(); });
     for (const entry of tickets.values()) clearTimeout(entry.timer);
     tickets.clear();

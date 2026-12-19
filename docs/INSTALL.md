@@ -34,29 +34,29 @@ and open the [official store](https://chromewebstore.google.com/detail/lpkacmofe
 Use **Refresh** to check the connection. A store-installed extension needs
 neither Developer mode nor an extracted ZIP.
 
-### Google Takeout
+### Google Takeout in UDM 1.1.3
 
-Use the browser signed in to the export account. The updated extension leaves
-Takeout downloads there. An earlier extension may still intercept downloads.
-If that happens, disable automatic handoff or turn off the old extension before
-starting a part from [Manage exports](https://takeout.google.com/manage).
-For an old failed or cancelled entry, select **Takeout** in the toolbar or
-**Open Takeout** in the download window, then select
-the needed part again. The browser controls its save folder and resume support.
-UDM cannot renew expired export links or merge its partial files into a browser download.
-For several direct links, open **Google Takeout queue** in the updated UDM
-extension. Paste up to 500 direct HTTPS archive links, one per line, and
-choose **Start in this browser**. Keep this tab open. The browser downloads
-one file at a time. Repeated paths use the last link supplied. The queue
-stops if a part fails. If Google requires verification or only supplies a
-Download button, download from the export page. Closing the queue discards
-waiting links. The browser may retain download history.
+1. Install the matching desktop and extension builds. Use **Browser setup** to
+   connect the profile signed in to [Google Takeout](https://takeout.google.com/manage).
+2. Right-click a direct ZIP or TGZ archive link and choose **Download with UDM**.
+   Alternatively open **Google Takeout queue** in the extension and paste up to
+   500 direct archive links, one per line.
+3. Select **Start in UDM**. Keep the tab open until the queue finishes. The
+   browser supplies the signed-in response. UDM writes and verifies each part
+   in order, displays progress and applies its download speed limits. The
+   default destination is the configured compressed files folder.
+4. Use Pause, Resume or Cancel in UDM. Resume needs a matching file version
+   and a valid range response. A changed source may require an explicit restart.
+   Closing the tab interrupts the current transfer and discards waiting links.
 
-Never share private URLs or sign-in details in reports.
+Desktop **Add URL** also accepts direct Takeout archives. This route has no
+Google sign-in. If Google requires authentication, use the extension flow above.
+**Save in browser** is optional. Use Google’s own export page if a security check
+is required or no direct archive link is available. Keep signed links private.
 
 ### Optional manual setup for the exact GitHub build
 
-Download UDM-Extension-1.1.2.zip from this release and extract it to a permanent
+Get UDM-Extension-1.1.3.zip from the matching build and extract it to a permanent
 folder. Avoid enabling two copies at once. The store version may be older.
 
 1. Open UDM and select **Browser setup**.

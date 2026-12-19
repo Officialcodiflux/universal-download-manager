@@ -94,7 +94,24 @@ export async function checkInstalledBrowser(tmp,install) {
     assert.ok(await queue.locator('#start').isDisabled());
     await input.fill('https://takeout-download.usercontent.google.com/download/part-001.zip?j=fixture');
     assert.ok(await queue.locator('#start').isEnabled());
-    await input.clear();
+    // Only the Google network response is simulated. The installed
+    // extension, native launcher, desktop bridge, disk and ZIP are real.
+    await queue.evaluate(base64=>{
+      const data=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
+      globalThis.fetch=async (address,options)=>{
+        if (!address.endsWith('part-001.zip?j=fixture') || options.credentials!=='include' || options.redirect!=='error')
+          throw Error('Unexpected request.');
+        return new Response(data,{headers:{'content-type':'application/zip','content-length':String(data.length)}});
+      };
+    },zip.toString('base64'));
+    await queue.locator('#start').click();
+    await queue.waitForFunction(()=>document.querySelector('#status').textContent.includes('1 of 1 downloaded.'),null,{timeout:30000});
+    const archive=engine.downloads.at(-1);
+    assert.equal(archive.takeout,true);
+    assert.equal(archive.status,'complete');
+    assert.deepEqual(await fs.readFile(archive.path),zip);
+    assert.doesNotMatch(await fs.readFile(engine.statePath,'utf8'),/j=fixture/);
+    console.log('Takeout queue passed a test ZIP through the installed native host into UDM with matching bytes.');
     console.log('Fresh Chromium profile, Chrome and Edge host registration, filtered links and installed native messaging passed.');
   } finally {
     await context.close();
