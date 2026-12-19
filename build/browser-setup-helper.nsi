@@ -76,6 +76,7 @@ Section
       DeleteRegValue HKLM "${OWNERS}" "$owner"
       EnumRegValue $1 HKLM "${OWNERS}" 0
       ${If} $1 == ""
+        SetRegView 64
         !insertmacro unregisterBrowser "Software\Google\Chrome\Extensions"
         !insertmacro unregisterBrowser "Software\Microsoft\Edge\Extensions"
         !insertmacro cleanLegacySetup
@@ -92,6 +93,7 @@ Section
       SetErrorLevel 1
       Quit
     ${EndIf}
+    SetRegView 64
     ClearErrors
     ${GetOptions} $0 "/chrome" $3
     ${IfNot} ${Errors}
@@ -103,5 +105,6 @@ Section
       !insertmacro registerBrowser "Software\Microsoft\Edge\Extensions"
     ${EndIf}
   ${EndIf}
+  SetRegView 32
   SetErrorLevel 0
 SectionEnd
