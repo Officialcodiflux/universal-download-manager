@@ -132,7 +132,7 @@
     "electron-updater": "6.8.12",
     "ffmpeg-static": "^5.3.0",
     "googlevideo": "^5.0.1",
-    "sax": "1.6.1"
+    "sax": "2.0.0"
   },
   "overrides": {
     "app-builder-lib": {
